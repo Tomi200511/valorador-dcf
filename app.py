@@ -208,13 +208,13 @@ def _render_regression_detail(reg: RegressionSummary, rf_rate: float, ticker: st
                 "Contribucion_Ke": "{:+.2%}",
             }
         ),
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 
     c_left, c_right = st.columns(2)
     with c_left:
-        st.plotly_chart(_build_ke_waterfall(reg, rf_rate), use_container_width=True)
+        st.plotly_chart(_build_ke_waterfall(reg, rf_rate), width="stretch")
 
     with c_right:
         if reg.model_name == "CAPM" and reg.ols_data is not None:
@@ -254,7 +254,7 @@ def _render_regression_detail(reg: RegressionSummary, rf_rate: float, ticker: st
                 margin=dict(t=45, b=40, l=40, r=20),
                 legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
             )
-            st.plotly_chart(fig_sc, use_container_width=True)
+            st.plotly_chart(fig_sc, width="stretch")
 
         elif reg.model_name == "APT (Macro)" and reg.ols_data is not None:
             corr = reg.ols_data.corr()
@@ -276,7 +276,7 @@ def _render_regression_detail(reg: RegressionSummary, rf_rate: float, ticker: st
                 height=370,
                 margin=dict(t=45, b=40, l=40, r=20),
             )
-            st.plotly_chart(fig_corr, use_container_width=True)
+            st.plotly_chart(fig_corr, width="stretch")
 
         elif reg.model_name == "Fama-French 5F":
             fig_b = go.Figure(
@@ -295,7 +295,7 @@ def _render_regression_detail(reg: RegressionSummary, rf_rate: float, ticker: st
                 height=370,
                 margin=dict(t=45, b=40, l=40, r=20),
             )
-            st.plotly_chart(fig_b, use_container_width=True)
+            st.plotly_chart(fig_b, width="stretch")
 
 
 # ---------------------------------------------------------------------------
@@ -343,7 +343,7 @@ with dcf_page:
     with st.sidebar:
         st.header("1. Selección de Activo")
         ticker_input = st.text_input("Ticker bursátil", value="AAPL").strip().upper()
-        if st.button("Actualizar datos de las fuentes", use_container_width=True):
+        if st.button("Actualizar datos de las fuentes", width="stretch"):
             load_all_data.clear()
             load_public_factors.clear()
 
@@ -714,13 +714,13 @@ with dcf_page:
             margin=dict(t=55, b=40, l=40, r=20),
         )
         if bar_values:
-            st.plotly_chart(fig_cmp, use_container_width=True)
+            st.plotly_chart(fig_cmp, width="stretch")
 
         if shown:
             st.markdown("#### Tabla Comparativa de Valoración DCF")
             comp_df = build_comparison_table(shown)
             comp_df = comp_df.replace({"nan%": "N/D", "N/A (WACC <= g)": "N/D"})
-            st.dataframe(comp_df, use_container_width=True, hide_index=True)
+            st.dataframe(comp_df, width="stretch", hide_index=True)
         st.caption(
             "Nota: **Margen de Seguridad** = $(VI - P) / VI$. **Upside** = $(VI - P) / P$. "
             "Magnitudes monetarias en miles de millones (B) o millones (M)."
@@ -769,7 +769,7 @@ with dcf_page:
                     margin=dict(t=45, b=30, l=40, r=20),
                     legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
                 )
-                st.plotly_chart(fig_proj, use_container_width=True)
+                st.plotly_chart(fig_proj, width="stretch")
 
             with c2:
                 proj_fmt = proj.copy()
@@ -792,7 +792,7 @@ with dcf_page:
                             pv_col_lbl: "{:,.2f}",
                         }
                     ),
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True,
                 )
                 st.info(
@@ -849,7 +849,7 @@ with dcf_page:
                     margin=dict(t=45, b=30, l=40, r=20),
                     legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
                 )
-                st.plotly_chart(fig_wacc, use_container_width=True)
+                st.plotly_chart(fig_wacc, width="stretch")
 
             with c_w2:
                 w_e = avail_regs[0].weight_e
@@ -867,7 +867,7 @@ with dcf_page:
                     height=340,
                     margin=dict(t=45, b=20, l=20, r=20),
                 )
-                st.plotly_chart(fig_pie, use_container_width=True)
+                st.plotly_chart(fig_pie, width="stretch")
 
         sub_capm, sub_apt, sub_ff5 = st.tabs(["CAPM", "APT (Macroeconómico)", "Fama-French 5 Factores"])
         with sub_capm:
@@ -941,7 +941,7 @@ with dcf_page:
                 height=430,
                 margin=dict(t=50, b=45, l=65, r=20),
             )
-            st.plotly_chart(fig_heat, use_container_width=True)
+            st.plotly_chart(fig_heat, width="stretch")
         else:
             st.warning("Ningún modelo DCF es válido actualmente (verifica que WACC > g).")
 
@@ -979,7 +979,7 @@ with dcf_page:
                     margin=dict(t=30, b=35, l=40, r=20),
                     legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
                 )
-                st.plotly_chart(fig_fcf, use_container_width=True)
+                st.plotly_chart(fig_fcf, width="stretch")
             else:
                 st.info("No hay histórico de FCF disponible.")
 
@@ -1000,7 +1000,7 @@ with dcf_page:
                     margin=dict(t=30, b=35, l=40, r=20),
                     legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
                 )
-                st.plotly_chart(fig_px, use_container_width=True)
+                st.plotly_chart(fig_px, width="stretch")
             else:
                 st.info("Añade tu CSV si quieres ver tu histórico normalizado.")
 
@@ -1021,8 +1021,8 @@ with dcf_page:
                 ],
                 columns=["Métrica", "Valor"],
             )
-            st.dataframe(snap_df, use_container_width=True, hide_index=True)
+            st.dataframe(snap_df, width="stretch", hide_index=True)
 
         with ic2:
             status_df = pd.DataFrame(list(bundle.status.items()), columns=["Fuente de Datos", "Estado"])
-            st.dataframe(status_df, use_container_width=True, hide_index=True)
+            st.dataframe(status_df, width="stretch", hide_index=True)
