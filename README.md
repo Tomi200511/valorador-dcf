@@ -50,7 +50,22 @@ En esta edición no se muestran precios automáticos ni se reutiliza un índice 
 
 ## Mesa de análisis
 
-La pestaña «Mesa de análisis» ofrece búsqueda de empresas, cuentas oficiales, simulación por escenarios, comparables e informes. Es independiente del motor DCF: las dos pestañas no comparten supuestos ni resultados. Esta edición no envía solicitudes a asistentes externos. Las listas y escenarios se guardan en el navegador cuando su configuración lo permite; no se sincronizan entre dispositivos. Algunas consultas de datos públicos pasan por relés externos y pueden fallar temporalmente. Las cotizaciones, los gráficos y las noticias de mercado se consultan en TradingView en otra pestaña: esta edición no extrae ni copia sus datos. Los comparables basados en cuentas SEC siguen disponibles; los múltiplos automáticos de mercado no están incluidos.
+La pestaña «Mesa de análisis» ofrece búsqueda de empresas, cuentas oficiales, simulación por escenarios, comparables e informes. Es independiente del motor DCF: las dos pestañas no comparten supuestos ni resultados. El informe manual no envía solicitudes a asistentes externos. La síntesis IA opcional viene apagada. Las listas y escenarios se guardan en el navegador cuando su configuración lo permite; no se sincronizan entre dispositivos. Algunas consultas de datos públicos pasan por relés externos y pueden fallar temporalmente. Las cotizaciones, los gráficos y las noticias de mercado se consultan en TradingView en otra pestaña: esta edición no extrae ni copia sus datos. Los comparables basados en cuentas SEC siguen disponibles; los múltiplos automáticos de mercado no están incluidos.
+
+### Síntesis del informe profundo con IA (opcional)
+
+El informe manual y su exportación siguen funcionando sin cuenta ni clave. Esta opción está apagada por defecto, no llama a Anthropic al cargar la página y no cambia el DCF. Cuando se activa, cada visitante elige un ticker SEC y pulsa **Generar síntesis con IA** en la Mesa. El servidor consulta EDGAR (cuentas US-GAAP en USD) y FRED (GS10 mensual, contexto macro general), y envía a Claude Haiku 5.5 solo un conjunto acotado de hechos públicos. La IA elige el orden y la presentación de los hechos; Python inserta cifras, fechas, enlaces oficiales y `N/D`. No usa web, cotizaciones, archivos aportados ni escenarios del visitante. El desglose por segmentos y las previsiones no extraídas quedan en `N/D`; consulta también el informe manual.
+
+Para activarla, configura un workspace dedicado en [Anthropic](https://platform.claude.com/spending/spend-limits), con el tope de gasto de tu elección, y un almacén persistente [Upstash Redis REST](https://upstash.com/docs/redis/features/restapi). El almacén es obligatorio en la edición alojada: los límites globales deben sobrevivir al reinicio de Streamlit. Guarda las credenciales solo en **Settings → Secrets** de la app (o en `.streamlit/secrets.toml` local excluido de Git). Usa el token REST con permisos de escritura y conserva el `SEC_CONTACT_EMAIL` que ya requiere EDGAR:
+
+```toml
+REPORT_AI_ENABLED = true
+ANTHROPIC_API_KEY = "<clave del workspace de Anthropic>"
+REPORT_REDIS_URL = "https://<tu-base>.upstash.io"
+REPORT_REDIS_TOKEN = "<token REST de escritura>"
+```
+
+No pegues claves en mensajes, archivos públicos, commits o capturas. Para desactivar la función pon `REPORT_AI_ENABLED = false`. El almacén guarda durante 24 horas solo selecciones validadas de hechos públicos; también lleva los límites (dos informes nuevos por sesión y día UTC, veinte nuevos al día en toda la app, y quinientos al mes). Una respuesta en caché no consume otra llamada. Un intento que falla cuenta en el límite; no se repite ni se cambia de proveedor automáticamente. Si falta una clave, se alcanza el límite, fallan las fuentes o el modelo no devuelve una selección válida, el informe manual sigue disponible.
 
 ### Cobertura de las secciones de investigación
 

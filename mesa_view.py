@@ -5,6 +5,8 @@ from pathlib import Path
 
 import streamlit as st
 
+from mesa_report_ai import render_report_ai
+
 
 _ASSET = Path(__file__).resolve().parent / "mesa_publica.html"
 
@@ -80,4 +82,5 @@ def render_mesa() -> None:
     asset = json.dumps(html, ensure_ascii=True).replace("<", r"\u003c")
     wrapper = _WRAPPER.replace("__MESA_ASSET__", asset, 1)
     st.caption("La Mesa usa sus propias fuentes y escenarios. No cambia los parámetros del valorador DCF.")
+    render_report_ai()
     st.iframe(wrapper, height=810, alt="Mesa de análisis de empresas")
