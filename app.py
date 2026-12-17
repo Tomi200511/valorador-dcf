@@ -10,6 +10,7 @@ Ejecución:
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Dict, List
 
 import numpy as np
@@ -24,6 +25,7 @@ from data_loader import (
     fetch_market_data,
 )
 from mesa_view import render_mesa
+from visitor_prices import attach_visitor_prices
 
 from dcf_engine import (
     DCFResult,
@@ -98,6 +100,8 @@ def _currency_symbol(currency: str) -> str:
 
 
 def _fmt_big_number(value: float, symbol: str) -> str:
+    if not np.isfinite(value):
+        return "N/D"
     abs_val = abs(value)
     sign = "-" if value < 0 else ""
     if abs_val >= 1e12:
@@ -113,8 +117,14 @@ def _fmt_big_number(value: float, symbol: str) -> str:
 def load_all_data(ticker: str) -> tuple[CompanyFundamentals, MarketBundle]:
     """Caché de 1 hora para que los deslizadores recalculen al instante sin re-descargar APIs."""
     company = fetch_company_fundamentals(ticker)
-    bundle = fetch_market_data(ticker, years=5, ff_history_years=20)
+    bundle = fetch_market_data(ticker, include_factors=False)
     return company, bundle
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def load_public_factors() -> MarketBundle:
+    """Cache only public inputs; no data from the uploaded file participates."""
+    return fetch_market_data("", years=5, ff_history_years=20)
 
 
 def _build_ke_waterfall(reg: RegressionSummary, rf_rate: float) -> go.Figure:
@@ -316,9 +326,9 @@ with st.container():
         "No constituye asesoramiento financiero ni una recomendación de compra o venta."
     )
     st.caption(
-        "El valorador usa datos de fuentes públicas: Yahoo Finance, FRED y la biblioteca de Kenneth French. "
-        "Pueden llegar con retraso o estar sujetos a límites temporales de consulta, especialmente en horas punta. "
-        "Si ocurre, inténtalo de nuevo más tarde o pulsa «Actualizar Datos en Vivo»."
+        "Para las cuentas usamos SEC EDGAR; para los modelos, series macro de FRED y estadísticas derivadas de la biblioteca de Kenneth French. "
+        "No se redistribuye el histórico original de factores ni se ofrece un feed de cotizaciones. "
+        "Si alguna fuente tarda o limita la consulta, reintenta o pulsa «Actualizar datos de las fuentes»."
     )
 
 if mesa_page.open:
@@ -333,8 +343,9 @@ with dcf_page:
     with st.sidebar:
         st.header("1. Selección de Activo")
         ticker_input = st.text_input("Ticker bursátil", value="AAPL").strip().upper()
-        if st.button("Actualizar Datos en Vivo", use_container_width=True):
+        if st.button("Actualizar datos de las fuentes", use_container_width=True):
             load_all_data.clear()
+            load_public_factors.clear()
 
     if not ticker_input:
         st.info("Introduce un ticker válido en la barra lateral para comenzar.")
@@ -342,8 +353,13 @@ with dcf_page:
             _render_support_sidebar()
         st.stop()
 
+    st.info(
+        "**Cotizaciones no incluidas por licencia.** Introduce un precio en USD si quieres comparar con el valor "
+        "intrínseco. El DCF con WACC manual funciona sin cotizaciones. Para ejecutar CAPM, APT y Fama-French, "
+        "introduce un precio y añade un CSV propio con históricos ajustados de la acción y cierres del S&P 500."
+    )
     try:
-        with st.spinner(f"Extrayendo estados financieros, FRED y Fama-French para {ticker_input}..."):
+        with st.spinner(f"Consultando cuentas SEC para {ticker_input}..."):
             company, bundle = load_all_data(ticker_input)
     except Exception as exc:
         st.error(f"Error al cargar los datos para **{ticker_input}**: {exc}")
@@ -352,6 +368,30 @@ with dcf_page:
         st.stop()
 
     sym = _currency_symbol(company.currency)
+    with st.expander("Añadir mi precio e histórico", expanded=True):
+        price_columns = st.columns(2)
+        with price_columns[0]:
+            manual_price = st.number_input("Precio de referencia aportado (USD)", min_value=0.01, value=None, step=0.01, key=f"price_{ticker_input}")
+        with price_columns[1]:
+            estimate_cap = st.number_input("Capitalización de referencia (millones USD, opcional)", min_value=0.01, value=None, step=100.0, key=f"marketcap_{ticker_input}", help="Si no la introduces y la SEC reporta acciones ordinarias inequívocas, se estima con tu precio y ese último número publicado.")
+        st.caption("CSV: date,ticker,stock_adjusted_close,sp500_close (en USD y punto decimal). Usa fechas AAAA-MM-DD y varios años de cierres mensuales consecutivos; para 60 retornos se necesitan 61 cierres. No se presupone que un cierre histórico sea el precio de hoy.")
+        approved_csv = st.checkbox("Tengo derecho a usar estas series en la herramienta", key=f"rights_{ticker_input}")
+        price_csv = st.file_uploader("Histórico propio (CSV)", type=["csv"], max_upload_size=1, disabled=not approved_csv, key=f"csv_{ticker_input}")
+        if approved_csv and price_csv is not None:
+            try:
+                bundle = attach_visitor_prices(bundle, price_csv.getvalue(), ticker_input)
+                with st.spinner("Consultando factores macro y Fama-French para los modelos…"):
+                    factor_bundle = load_public_factors()
+                bundle = replace(bundle, fred_macro=factor_bundle.fred_macro, fred_gs10=factor_bundle.fred_gs10,
+                                 ff5_factors=factor_bundle.ff5_factors,
+                                 status={**bundle.status, **factor_bundle.status}, warnings=factor_bundle.warnings)
+                st.success("Histórico válido para esta sesión. Los modelos verifican las observaciones que coinciden con sus factores.")
+            except (ValueError, TypeError, UnicodeError, pd.errors.ParserError) as exc:
+                st.error(f"CSV no utilizado: {exc}")
+        st.caption("Tu precio y tu CSV se usan en tu sesión; no se guardan en la caché compartida ni se ofrecen a otros visitantes.")
+    equity_cap = (float(estimate_cap) * 1e6 if estimate_cap is not None else
+                  float(manual_price) * company.market_shares if manual_price is not None and company.market_shares else np.nan)
+    company = replace(company, current_price=float(manual_price or 0), market_cap=equity_cap)
 
     with st.sidebar:
         # --- 2. Sobrescritura de parámetros financieros ---
@@ -379,7 +419,7 @@ with dcf_page:
             )
             fcf_base_m = st.number_input(
                 f"FCF Base Año 0 (en millones de {company.currency})",
-                value=round(company.fcf_base / 1e6, 2),
+                value=round(company.fcf_base / 1e6, 2) if np.isfinite(company.fcf_base) else None,
                 step=100.0,
                 help="Ajusta este valor manualmente si el último año tuvo partidas extraordinarias o FCF negativo.",
             )
@@ -387,7 +427,14 @@ with dcf_page:
         rf_used = rf_pct / 100.0
         kd_used = kd_pct / 100.0
         tax_used = tax_pct / 100.0
-        fcf_base_used = fcf_base_m * 1e6
+        fcf_base_used = fcf_base_m * 1e6 if fcf_base_m is not None else np.nan
+        with st.expander("Ajustes de balance cuando la SEC no devuelve la partida", expanded=False):
+            cash_override = st.number_input("Caja y equivalentes (millones USD)", min_value=0.0, value=company.cash_and_equivalents / 1e6 if np.isfinite(company.cash_and_equivalents) else None, step=100.0, key=f"cash_{ticker_input}")
+            debt_override = st.number_input("Deuda financiera (millones USD)", min_value=0.0, value=company.total_debt / 1e6 if np.isfinite(company.total_debt) else None, step=100.0, key=f"debt_{ticker_input}")
+            shares_override = st.number_input("Acciones diluidas (millones)", min_value=0.001, value=company.diluted_shares / 1e6 if np.isfinite(company.diluted_shares) else None, step=1.0, key=f"shares_{ticker_input}")
+        company = replace(company, cash_and_equivalents=np.nan if cash_override is None else cash_override * 1e6,
+                          total_debt=np.nan if debt_override is None else debt_override * 1e6,
+                          diluted_shares=np.nan if shares_override is None else shares_override * 1e6)
 
         # --- 3. Proyección de FCF y Valor Terminal ---
         st.header("3. Proyección FCF (5 años)")
@@ -538,60 +585,62 @@ with dcf_page:
                 )
                 ff_premia[col] = val_pct / 100.0
 
+        st.header("5. Valoración con WACC manual")
+        wacc_manual_pct = st.number_input("WACC manual (%)", min_value=0.1, max_value=50.0,
+                                          value=None, step=0.1, key=f"manual_wacc_{ticker_input}",
+                                          help="Supuesto del usuario. No sustituye ni se presenta como un resultado de las regresiones.")
         _render_support_sidebar()
 
     # ---------------------------------------------------------------------------
     # Ejecución de Modelos de Descuento y Motor DCF (recálculo instantáneo)
     # ---------------------------------------------------------------------------
-    reg_capm = run_capm(
-        bundle, rf_used, erp_used, kd_used, tax_used, company.market_cap, company.total_debt
-    )
-    reg_apt = run_apt(
-        bundle,
-        rf_used,
-        apt_premia,
-        kd_used,
-        tax_used,
-        company.market_cap,
-        company.total_debt,
-        include_market=apt_include_mkt,
-        erp_for_market=erp_used,
-    )
-    reg_ff5 = run_ff5(
-        bundle, rf_used, ff_premia, kd_used, tax_used, company.market_cap, company.total_debt
-    )
-
+    has_cap = np.isfinite(company.market_cap) and company.market_cap > 0
+    can_value = all(np.isfinite(v) for v in (fcf_base_used, company.cash_and_equivalents, company.total_debt, company.diluted_shares))
+    can_regress = has_cap and np.isfinite(company.total_debt) and not bundle.stock_returns.empty
+    if can_regress:
+        reg_capm = run_capm(
+            bundle, rf_used, erp_used, kd_used, tax_used, company.market_cap, company.total_debt
+        )
+        reg_apt = run_apt(
+            bundle,
+            rf_used,
+            apt_premia,
+            kd_used,
+            tax_used,
+            company.market_cap,
+            company.total_debt,
+            include_market=apt_include_mkt,
+            erp_for_market=erp_used,
+        )
+        reg_ff5 = run_ff5(
+            bundle, rf_used, ff_premia, kd_used, tax_used, company.market_cap, company.total_debt
+        )
+    else:
+        missing = "Aporta un CSV válido y un precio o capitalización de referencia para ajustar y descontar con el modelo."
+        reg_capm, reg_apt, reg_ff5 = [RegressionSummary(n, False, missing) for n in ("CAPM", "APT (Macro)", "Fama-French 5F")]
     dcf_results: List[DCFResult] = []
-    for reg in (reg_capm, reg_apt, reg_ff5):
-        if reg.available:
-            dcf_results.append(
-                compute_dcf(
-                    model_name=reg.model_name,
-                    fcf_base=fcf_base_used,
-                    growth_rates=growth_rates,
-                    ke=reg.ke,
-                    wacc=reg.wacc,
-                    terminal_growth=terminal_g,
-                    cash=company.cash_and_equivalents,
-                    total_debt=company.total_debt,
-                    diluted_shares=company.diluted_shares,
-                    current_price=company.current_price,
-                )
-            )
-        else:
-            dcf_results.append(
-                DCFResult(
-                    model_name=reg.model_name,
-                    valid=False,
-                    error_message=reg.error_message,
-                    ke=np.nan,
-                    wacc=np.nan,
-                    terminal_growth=terminal_g,
-                )
-            )
+    options = [(r.model_name, r.ke, r.wacc, r.available, r.error_message) for r in (reg_capm, reg_apt, reg_ff5)]
+    if wacc_manual_pct is not None:
+        options.append(("WACC manual", np.nan, wacc_manual_pct / 100.0, True, None))
+    for name, ke, wacc, available, error in options:
+        if not available or not can_value:
+            dcf_results.append(DCFResult(model_name=name, valid=False,
+                error_message=error or "Completa los datos de flujo de caja y balance que figuran como N/D.",
+                ke=np.nan, wacc=np.nan, terminal_growth=terminal_g))
+            continue
+        result = compute_dcf(model_name=name, fcf_base=fcf_base_used, growth_rates=growth_rates,
+                             ke=ke, wacc=wacc, terminal_growth=terminal_g,
+                             cash=company.cash_and_equivalents, total_debt=company.total_debt,
+                             diluted_shares=company.diluted_shares, current_price=company.current_price)
+        if company.current_price <= 0:
+            result.margin_of_safety_pct = None
+            result.upside_pct = None
+        dcf_results.append(result)
 
     # Encabezado con perfil del activo
-    st.subheader(f"{company.name} ({company.ticker}) — {company.sector} | {company.industry}")
+    st.subheader(f"{company.name} ({company.ticker}) — {company.industry}")
+    if company.sec_source:
+        st.link_button("Consultar presentaciones SEC del emisor", company.sec_source)
 
     all_warnings = company.warnings + bundle.warnings
     if all_warnings:
@@ -612,34 +661,28 @@ with dcf_page:
     # TAB 1: Resumen y Valoración DCF
     # ---------------------------------------------------------------------------
     with tab_dcf:
-        k1, k2, k3, k4, k5 = st.columns(5)
-        k1.metric("Precio de Mercado", f"{sym}{company.current_price:,.2f}")
-        k2.metric("Capitalización (E)", _fmt_big_number(company.market_cap, sym))
-
-        for col_kpi, res in zip((k3, k4, k5), dcf_results):
+        k1, k2 = st.columns(2)
+        k1.metric("Precio aportado", f"{sym}{company.current_price:,.2f}" if company.current_price>0 else "No introducido")
+        k2.metric("Capitalización de referencia", _fmt_big_number(company.market_cap, sym))
+        shown = [r for r in dcf_results if can_regress or r.model_name=="WACC manual"]
+        if not shown:
+            st.info("Introduce un WACC manual en la barra lateral o añade tu histórico y precio para ver valoraciones.")
+        for col_kpi, res in zip(st.columns(len(shown)) if shown else [], shown):
             if res.valid:
-                delta_txt = (
-                    f"MoS: {res.margin_of_safety_pct:+.1f}% | Upside: {res.upside_pct:+.1f}%"
-                    if res.margin_of_safety_pct is not None
-                    else f"Upside: {res.upside_pct:+.1f}%"
-                )
-                col_kpi.metric(f"VI — {res.model_name}", f"{sym}{res.intrinsic_value:,.2f}", delta=delta_txt)
+                delta_txt = f"MoS: {res.margin_of_safety_pct:+.1f}% | Upside: {res.upside_pct:+.1f}%" if res.margin_of_safety_pct is not None and res.upside_pct is not None else None
+                col_kpi.metric(f"VI · {res.model_name}", f"{sym}{res.intrinsic_value:,.2f}", delta=delta_txt)
             else:
-                col_kpi.metric(f"VI — {res.model_name}", "N/A", delta="Revisar WACC > g", delta_color="off")
-
-        for res in dcf_results:
+                col_kpi.metric(f"VI · {res.model_name}", "N/D")
+        for res in shown:
             if not res.valid and res.error_message:
-                st.error(f"**{res.model_name}:** {res.error_message}")
+                st.warning(f"**{res.model_name}:** {res.error_message}")
             for w in res.warnings:
                 st.warning(f"**{res.model_name}:** {w}")
 
-        # Gráfico comparativo Precio de Mercado vs 3 Valoraciones Intrínsecas
-        bar_labels = ["Precio Actual"]
-        bar_values = [company.current_price]
-        bar_colors = ["#1E293B"]
-        bar_texts = [f"{sym}{company.current_price:,.2f}"]
-
-        for res in dcf_results:
+        bar_labels, bar_values, bar_colors, bar_texts = [], [], [], []
+        if company.current_price > 0:
+            bar_labels, bar_values, bar_colors, bar_texts = ["Precio aportado"], [company.current_price], ["#1E293B"], [f"{sym}{company.current_price:,.2f}"]
+        for res in shown:
             if res.valid:
                 bar_labels.append(res.model_name)
                 bar_values.append(res.intrinsic_value)
@@ -656,24 +699,28 @@ with dcf_page:
                 textposition="outside",
             )
         )
-        fig_cmp.add_hline(
-            y=company.current_price,
-            line_dash="dash",
-            line_color="#DC2626",
-            annotation_text=f"Mercado: {sym}{company.current_price:,.2f}",
-            annotation_position="top right",
-        )
+        if company.current_price > 0:
+            fig_cmp.add_hline(
+                y=company.current_price,
+                line_dash="dash",
+                line_color="#DC2626",
+                annotation_text=f"Precio aportado: {sym}{company.current_price:,.2f}",
+                annotation_position="top right",
+            )
         fig_cmp.update_layout(
-            title="Comparativa: Precio de Mercado vs. Valor Intrínseco por Acción",
+            title="Valor intrínseco por acción y precio de referencia",
             yaxis_title=f"Precio ({company.currency})",
             height=400,
             margin=dict(t=55, b=40, l=40, r=20),
         )
-        st.plotly_chart(fig_cmp, use_container_width=True)
+        if bar_values:
+            st.plotly_chart(fig_cmp, use_container_width=True)
 
-        st.markdown("#### Tabla Comparativa de Valoración DCF")
-        comp_df = build_comparison_table(dcf_results)
-        st.dataframe(comp_df, use_container_width=True, hide_index=True)
+        if shown:
+            st.markdown("#### Tabla Comparativa de Valoración DCF")
+            comp_df = build_comparison_table(shown)
+            comp_df = comp_df.replace({"nan%": "N/D", "N/A (WACC <= g)": "N/D"})
+            st.dataframe(comp_df, use_container_width=True, hide_index=True)
         st.caption(
             "Nota: **Margen de Seguridad** = $(VI - P) / VI$. **Upside** = $(VI - P) / P$. "
             "Magnitudes monetarias en miles de millones (B) o millones (M)."
@@ -825,8 +872,6 @@ with dcf_page:
         sub_capm, sub_apt, sub_ff5 = st.tabs(["CAPM", "APT (Macroeconómico)", "Fama-French 5 Factores"])
         with sub_capm:
             _render_regression_detail(reg_capm, rf_used, company.ticker)
-            if company.raw_beta_yf is not None:
-                st.caption(f"Referencia Beta 5Y reportada directamente por Yahoo Finance: **{company.raw_beta_yf:.2f}**.")
         with sub_apt:
             _render_regression_detail(reg_apt, rf_used, company.ticker)
             st.caption(
@@ -880,8 +925,8 @@ with dcf_page:
                     z=sens_df.values,
                     x=list(sens_df.columns),
                     y=list(sens_df.index),
-                    colorscale="RdYlGn",
-                    zmid=company.current_price,
+                    colorscale="RdYlGn" if company.current_price > 0 else "Blues",
+                    zmid=company.current_price if company.current_price > 0 else None,
                     text=text_matrix,
                     texttemplate="%{text}",
                     colorbar=dict(title=f"Valor ({company.currency})"),
@@ -889,7 +934,8 @@ with dcf_page:
                 )
             )
             fig_heat.update_layout(
-                title=f"Mapa de Calor (Verde = Infravalorada vs. {sym}{company.current_price:,.2f} | Rojo = Sobrevalorada)",
+                title=(f"Valor por acción frente al precio aportado de {sym}{company.current_price:,.2f}"
+                       if company.current_price > 0 else "Valor por acción sin precio de referencia"),
                 xaxis_title="Tasa de crecimiento perpetuo (g)",
                 yaxis_title="WACC",
                 height=430,
@@ -938,7 +984,7 @@ with dcf_page:
                 st.info("No hay histórico de FCF disponible.")
 
         with ch2:
-            st.markdown(f"#### Desempeño 5 años (Base 100): {company.ticker} vs S&P 500")
+            st.markdown(f"#### Desempeño del CSV (base 100): {company.ticker} vs S&P 500")
             if not bundle.stock_prices_norm.empty:
                 pn = bundle.stock_prices_norm
                 fig_px = go.Figure()
@@ -956,7 +1002,7 @@ with dcf_page:
                 )
                 st.plotly_chart(fig_px, use_container_width=True)
             else:
-                st.info("No hay precios históricos normalizados disponibles.")
+                st.info("Añade tu CSV si quieres ver tu histórico normalizado.")
 
         # Instantánea de inputs y estado de APIs
         st.markdown("#### Resumen de Inputs Extraídos y Estado de Fuentes")
@@ -966,7 +1012,7 @@ with dcf_page:
                 [
                     ("Acciones diluidas", f"{company.diluted_shares / 1e6:,.2f}M"),
                     ("Deuda total financiera (D)", _fmt_big_number(company.total_debt, sym)),
-                    ("Caja y equivalentes", _fmt_big_number(company.cash_and_equivalents, sym)),
+                    ("Caja y activos líquidos corrientes compatibles", _fmt_big_number(company.cash_and_equivalents, sym)),
                     ("Deuda Neta (D - Cash)", _fmt_big_number(company.total_debt - company.cash_and_equivalents, sym)),
                     ("Gastos financieros (último año)", _fmt_big_number(company.interest_expense, sym)),
                     ("Kd aplicado", f"{kd_used:.2%}"),

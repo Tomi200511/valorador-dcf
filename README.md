@@ -12,10 +12,13 @@ Aplicación modular en Python y Streamlit para valorar acciones cotizadas median
 valorador-dcf/
 ├── requirements.txt      # Dependencias de Python
 ├── README.md             # Guía de instalación y uso
-├── data_loader.py        # Extracción de Yahoo Finance, FRED y Kenneth French
+├── data_loader.py        # SEC EDGAR, FRED y Kenneth French
 ├── discount_models.py    # Regresiones OLS (CAPM, APT, FF5) y cálculo de WACC
 ├── dcf_engine.py         # Proyección FCF, Valor Terminal Gordon y sensibilidad 2D
-└── app.py                # Interfaz interactiva en Streamlit + gráficos Plotly
+├── sec_client.py          # Peticiones acotadas a EDGAR
+├── sec_fundamentals.py    # Selección de datos XBRL por presentación, ejercicio y moneda
+├── visitor_prices.py      # Validación del histórico aportado por cada visitante
+└── app.py                 # Interfaz Streamlit y gráficos Plotly
 ```
 
 ## Instalación y Ejecución
@@ -25,19 +28,29 @@ python -m venv .venv
 source .venv/bin/activate   # En Windows: .venv\Scripts\activate
 
 pip install -r requirements.txt
+# Define SEC_CONTACT_EMAIL con un contacto válido del proyecto en tu entorno.
 streamlit run app.py
 ```
 
+### Streamlit Community Cloud
+
+Selecciona `main`, `app.py` y Python 3.12. En **Advanced settings → Secrets**, añade una línea TOML `SEC_CONTACT_EMAIL = "<correo de contacto del proyecto>"` con tu correo de contacto real. La aplicación usa ese valor solo en la cabecera User-Agent que pide la SEC. No lo publiques en GitHub. Las cuentas se descargan desde los endpoints oficiales de [SEC EDGAR](https://www.sec.gov/search-filings/edgar-application-programming-interfaces), con límites de tamaño, tiempo y frecuencia.
+
+### Cotizaciones e histórico propios
+
+En esta edición no se muestran precios automáticos ni se reutiliza un índice de pago. Introduce un precio de referencia en USD para ver la diferencia frente al valor intrínseco. Sin histórico, selecciona un **WACC manual** si quieres valorar: no es una tasa estimada por regresión. Para usar CAPM, APT macro y Fama-French, aporta también un CSV con cierres de meses consecutivos (61 cierres dan 60 retornos), en USD, con la cabecera `date,ticker,stock_adjusted_close,sp500_close`. Usa cierres de acción ajustados por splits y dividendos y cierres del índice S&P 500, no de un ETF. Los modelos necesitan suficientes meses compartidos con sus factores y una capitalización de referencia estimable o aportada. El CSV y el precio se usan solo en la propia sesión, sin caché compartida ni descarga pública. No aportes datos que no tengas derecho a usar.
+
 ## Notas Técnicas
 
-- **Alineación mensual**: las series de Yahoo Finance, FRED y Kenneth French se unifican mediante `PeriodIndex('M')` para evitar desajustes de fechas.
+- **Alineación mensual**: el histórico aportado, FRED y Kenneth French se unifican mediante `PeriodIndex('M')` para evitar desajustes de fechas.
 - **Escalado en APT**: los regresores macroeconómicos se escalan por $\sigma_{\text{mkt}} / \sigma_k$ para expresar las betas en una escala comparable a la beta bursátil sin alterar $R^2$, $t$-stats ni $p$-values (se incluye también `Beta_Raw`).
-- **Tasa libre de riesgo**: se usa el bono del Tesoro a 10 años (`^TNX`, fallback `GS10` de FRED) para el descuento prospectivo y `RF` mensual de Fama-French para los excesos de retorno históricos.
+- **Tasa libre de riesgo**: se usa `GS10` de la Reserva Federal, consultada vía FRED para el descuento prospectivo y `RF` mensual de Fama-French para los excesos de retorno históricos.
+- **Cobertura SEC**: empresas con cuentas consolidadas US-GAAP compatibles, en USD; el extractor no presupone cifras para bancos, IFRS, sociedades con varias clases ni partidas sin etiquetas. Los supuestos de caja, deuda o acciones diluidas se pueden aportar si faltan.
 - **Manejo de errores**: si faltan datos, un ticker tiene FCF negativo o `WACC <= g`, la interfaz muestra avisos claros y permite ajustar manualmente los parámetros desde la barra lateral.
 
 ## Mesa de análisis
 
-La pestaña «Mesa de análisis» ofrece búsqueda de empresas, cuentas oficiales, simulación por escenarios, comparables e informes. Es independiente del motor DCF: las dos pestañas no comparten supuestos ni resultados. Esta edición no envía solicitudes a asistentes externos. Las listas y escenarios se guardan en el navegador cuando su configuración lo permite; no se sincronizan entre dispositivos. Algunas consultas de datos públicos pasan por relés externos y pueden fallar temporalmente. Los gráficos y paneles avanzados de TradingView se abren en otra pestaña.
+La pestaña «Mesa de análisis» ofrece búsqueda de empresas, cuentas oficiales, simulación por escenarios, comparables e informes. Es independiente del motor DCF: las dos pestañas no comparten supuestos ni resultados. Esta edición no envía solicitudes a asistentes externos. Las listas y escenarios se guardan en el navegador cuando su configuración lo permite; no se sincronizan entre dispositivos. Algunas consultas de datos públicos pasan por relés externos y pueden fallar temporalmente. Las cotizaciones, los gráficos y las noticias de mercado se consultan en TradingView en otra pestaña: esta edición no extrae ni copia sus datos. Los comparables basados en cuentas SEC siguen disponibles; los múltiplos automáticos de mercado no están incluidos.
 
 ### Cobertura de las secciones de investigación
 
@@ -48,4 +61,4 @@ La pestaña «Mesa de análisis» ofrece búsqueda de empresas, cuentas oficiale
 
 ## Aviso legal
 
-Herramienta de uso exclusivamente educativo e informativo. No constituye asesoramiento financiero ni una recomendación de compra o venta. Los datos públicos del valorador (Yahoo Finance, FRED y Kenneth French) pueden tener retrasos o límites temporales; si ocurre, vuelve a intentarlo o pulsa «Actualizar Datos en Vivo».
+Herramienta de uso exclusivamente educativo e informativo. No constituye asesoramiento financiero ni una recomendación de compra o venta. Usa SEC EDGAR para cuentas y FRED para series macro de la Reserva Federal y BLS. El modelo APT usa `BAA10Y` vía FRED como insumo estadístico, sin mostrar ni redistribuir la serie original. Los factores de la biblioteca de Kenneth French se usan para calcular estadísticas y gráficos educativos, no se redistribuyen. Las fuentes pueden tener retrasos o límites de consulta; reintenta o pulsa «Actualizar datos de las fuentes». No hay un proveedor de cotización integrado en esta edición.
