@@ -11,6 +11,7 @@ from groq_byok_view import enabled, markup
 
 from mesa_ai_evidence import build_packet
 from mesa_ai_external import MISSING, PILOT, pilot_records
+from mesa_dossier_view import report_with_review
 from mesa_groq_public import generate, PublicUnavailable, streamlit_settings
 from mesa_ai_filing_sections import parse_filing_sections
 from mesa_sec_native import _download,annual_series,company_facts
@@ -43,15 +44,17 @@ def render_external_context(profile):
     st.caption(MISSING)
 
 
-def render_desk_ai(profile, mode, *, series=None, cutoff:date|None=None):
+def render_desk_ai(profile, mode, *, series=None, cutoff:date|None=None, own_only=False):
     if mode not in MODES:return
     byok = enabled()
-    settings = streamlit_settings()
+    settings = None if own_only else streamlit_settings()
     if not byok and settings is None:return
     cut=cutoff or datetime.now(ZoneInfo('America/New_York')).date()
     slot='desk_ai_'+str(profile['cik'])+'_'+mode
-    with st.expander('IA opcional · '+MODES[mode]):
-        if settings is None:
+    with st.expander(('IA con clave propia · ' if own_only else 'IA opcional · ')+MODES[mode]):
+        if own_only:
+            st.caption('Opcional. El análisis preparado no necesita clave ni consultas. Esta herramienta solo sirve para seleccionar otras referencias del paquete con tu propia clave.')
+        elif settings is None:
             st.caption('La ficha, los datos publicados y el informe manual se mantienen. Sin clave no se llama a la IA.')
         else:
             st.caption('Beta pública gratuita. Al generar confirmas que tienes al menos 18 años. Solo se envían referencias públicas a Groq. No se envían datos de tu valoración. Límite compartido: 30 consultas al día (UTC), hasta 3 por sesión. Uso informativo, no asesoramiento de inversión.')
@@ -99,3 +102,34 @@ def render_desk_ai(profile, mode, *, series=None, cutoff:date|None=None):
         except (ValueError,KeyError,TypeError,ArithmeticError):
             st.warning('No se pudo preparar evidencia comprobada. La información de la Mesa sigue disponible.');return
         st.iframe(prepared,height=720,alt='Copiloto de inversión '+MODES[mode])
+
+
+@st.cache_data(show_spinner=False, ttl=6*3600, max_entries=24)
+def _prepared_markup(packet):
+    # Full packet (issuer, cut, evidence and section definitions) is part of the cache key.
+    sections=packet['modes']['report']
+    selection={name: list(spec['required']) for name,spec in sections.items()}
+    for name, parents in {'rentabilidad': ('movement',), 'beneficios': ('caja_1','resultados_1'),
+                           'asignacion': ('caja_1',), 'vigilar': ('curated_risk',)}.items():
+        selection[name].extend(key for key in parents if key in sections[name]['allowed'] and key not in selection[name])
+    return markup(packet,'report','Informe de inversión preparado',public_selection=selection)
+
+
+def render_prepared_report(profile, cutoff):
+    st.subheader('Informe de inversión preparado')
+    st.caption('Sin clave ni consultas al abrirlo. Lectura revisada y cuentas de la SEC, separadas del simulador manual. Los datos no verificables figuran como N/D.')
+    filings=[f for f in profile.get('annual',[]) if f.get('filed','')<=cutoff.isoformat()][:10]
+    rows=[]; raw=None
+    if filings:
+        try:
+            rows=annual_series(profile['cik'],filings)
+            if rows:
+                raw=company_facts(profile['cik'])
+        except ValueError:
+            pass
+    try:
+        packet=build_packet(profile,rows,raw,cutoff=cutoff,mode='report')
+        report_with_review(packet,profile['cik'],cutoff)
+        st.iframe(_prepared_markup(packet),height=700,alt='Informe de inversión preparado')
+    except (ValueError,KeyError,TypeError,ArithmeticError):
+        st.warning('N/D: no se pudo preparar el informe al corte mostrado. El simulador y las fuentes originales siguen disponibles.')

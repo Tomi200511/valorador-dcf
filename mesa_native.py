@@ -11,7 +11,9 @@ import streamlit as st
 from market_quotes import _isolated, _widget
 from mesa_comparables import render_comparables
 from mesa_ai_evidence import PANEL_MODES
-from mesa_ai_view import render_desk_ai, render_external_context
+from mesa_ai_view import render_desk_ai, render_external_context, render_prepared_report
+from mesa_dossier import DOSSIER
+from mesa_dossier_view import current_cutoff, render_overview
 from finance_ai_help import render_finance_help
 from mesa_scenario import render_scenario
 from mesa_watchlist import render_watchlist, watch_button
@@ -361,12 +363,19 @@ def render_native_mesa(legacy, market_tools, report_tools):
         _company_header(issuer,profile)
         section=st.segmented_control('Secciones de empresa',_SECTIONS,default='Resumen',required=True,key='mn_company_page',label_visibility='collapsed') or 'Resumen'
         _rail(route,issuer,section)
+        prepared = int(profile['cik']) in DOSSIER
+        cut = current_cutoff()
+        if prepared:
+            render_overview(profile,section,cut)
         if section=='Resumen':
             watch_button(issuer)
             _summary(issuer,profile)
         elif section=='Estados SEC':_states(profile)
         elif section=='Evolución financiera':_financial(profile)
-        elif section=='Escenarios e informe':render_scenario(profile,issuer,_series)
+        elif section=='Escenarios e informe':
+            if prepared:
+                render_prepared_report(profile,cut)
+            render_scenario(profile,issuer,_series)
         elif section=='Comparables':render_comparables(profile,issuer,directory,_series)
         elif section in ('Contexto reciente','Documentos'):
             st.subheader('Publicaciones recientes de la SEC' if section=='Contexto reciente' else 'Documentos y estados originales')
@@ -376,5 +385,6 @@ def render_native_mesa(legacy, market_tools, report_tools):
             _doc_list(profile,5 if section=='Contexto reciente' else 20)
             if section=='Contexto reciente':render_external_context(profile)
         else: _linked_sections(section,profile)
-        if section in PANEL_MODES: render_desk_ai(profile,PANEL_MODES[section])
+        if section in PANEL_MODES:
+            render_desk_ai(profile,PANEL_MODES[section], own_only=prepared)
         if section in {'Evolución financiera','Comparables'}: render_finance_help('desk','mesa_ratios')
