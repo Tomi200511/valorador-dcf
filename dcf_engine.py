@@ -11,10 +11,26 @@ Motor de valoración por Descuento de Flujos de Caja (DCF):
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import StrEnum
+from math import isfinite
+from numbers import Real
 from typing import List, Optional
 
 import numpy as np
 import pandas as pd
+
+
+class FlowType(StrEnum):
+    FCFF = 'FCFF'
+    FCFE = 'FCFE'
+
+    @property
+    def rate_label(self) -> str:
+        return 'WACC' if self is FlowType.FCFF else 'Ke'
+
+
+def _finite(value: object) -> bool:
+    return isinstance(value, Real) and not isinstance(value, bool) and isfinite(value)
 
 
 @dataclass
@@ -31,17 +47,19 @@ class DCFResult:
     sum_pv_fcf: float = 0.0
     terminal_value: float = 0.0
     pv_terminal_value: float = 0.0
-    tv_pct_of_ev: float = 0.0
-    enterprise_value: float = 0.0
-    cash: float = 0.0
-    total_debt: float = 0.0
+    tv_pct_of_ev: Optional[float] = None
+    enterprise_value: Optional[float] = None
+    cash: Optional[float] = None
+    total_debt: Optional[float] = None
     equity_value: float = 0.0
     diluted_shares: float = 1.0
-    intrinsic_value: float = 0.0
+    intrinsic_value: Optional[float] = None
     current_price: float = 0.0
     upside_pct: Optional[float] = None
     margin_of_safety_pct: Optional[float] = None
     warnings: List[str] = field(default_factory=list)
+    flow_type: FlowType = FlowType.FCFF
+    discount_rate: Optional[float] = None
 
 
 def compute_dcf(
@@ -55,140 +73,75 @@ def compute_dcf(
     total_debt: float,
     diluted_shares: float,
     current_price: float,
+    *,
+    flow_type: FlowType = FlowType.FCFF,
+    explicit_flows: Optional[List[float]] = None,
 ) -> DCFResult:
-    """
-    Ejecuta el DCF a 5 años:
-        FCF_t = FCF_{t-1} * (1 + g_t)
-        PV(FCF) = sum_{t=1}^{5} FCF_t / (1 + WACC)^t
-        TV_5 = FCF_5 * (1 + g) / (WACC - g)
-        EV = PV(FCF) + TV_5 / (1 + WACC)^5
-        Equity Value = EV + Cash - Total Debt
-        Valor Intrínseco / Acción = Equity Value / Acciones Diluidas
-    """
-    warnings: List[str] = []
+    """Discount a named basis; FCFF uses WACC and an EV bridge, FCFE uses Ke directly."""
+    mode = FlowType(flow_type)
+    discount = wacc if mode is FlowType.FCFF else ke
+    warnings = []
 
-    if len(growth_rates) != 5:
-        return DCFResult(
-            model_name=model_name,
-            valid=False,
-            error_message="Se requieren exactamente 5 tasas de crecimiento (años 1 a 5).",
-            ke=ke,
-            wacc=wacc,
-            terminal_growth=terminal_growth,
-        )
+    def invalid(message, projections=None):
+        return DCFResult(model_name, False, error_message=message, ke=ke, wacc=wacc,
+                         flow_type=mode, discount_rate=discount if _finite(discount) else None,
+                         terminal_growth=terminal_growth, current_price=current_price,
+                         projections=projections if projections is not None else pd.DataFrame(), warnings=warnings)
 
-    if diluted_shares <= 0:
-        return DCFResult(
-            model_name=model_name,
-            valid=False,
-            error_message="El número de acciones diluidas debe ser mayor que 0.",
-            ke=ke,
-            wacc=wacc,
-            terminal_growth=terminal_growth,
-        )
-
-    if not np.isfinite(wacc) or wacc <= terminal_growth:
-        return DCFResult(
-            model_name=model_name,
-            valid=False,
-            error_message=(
-                f"Condición de Gordon violada: WACC ({wacc:.2%}) debe ser estrictamente mayor "
-                f"que la tasa perpetua g ({terminal_growth:.2%})."
-            ),
-            ke=ke,
-            wacc=wacc,
-            terminal_growth=terminal_growth,
-            current_price=current_price,
-        )
-
-    if wacc - terminal_growth < 0.005:
-        warnings.append(
-            f"El diferencial WACC - g ({wacc - terminal_growth:.2%}) es muy estrecho (< 50 pb), "
-            "lo que dispara la sensibilidad del Valor Terminal."
-        )
-
-    # Proyección y descuento de los 5 flujos explícitos
-    proj_rows = []
-    fcf_prev = float(fcf_base)
-    sum_pv_fcf = 0.0
-    for t_yr, g_t in enumerate(growth_rates, start=1):
-        fcf_t = fcf_prev * (1.0 + float(g_t))
-        disc_factor = 1.0 / ((1.0 + wacc) ** t_yr)
-        pv_t = fcf_t * disc_factor
-        sum_pv_fcf += pv_t
-        proj_rows.append(
-            {
-                "Año": f"Año {t_yr}",
-                "Crecimiento": float(g_t),
-                "FCF_Proyectado": fcf_t,
-                "Factor_Descuento": disc_factor,
-                "PV_FCF": pv_t,
-            }
-        )
-        fcf_prev = fcf_t
-
-    projections = pd.DataFrame(proj_rows)
-    fcf_5 = float(fcf_prev)
-
-    if fcf_base <= 0:
-        warnings.append(
-            "El FCF base es <= 0: proyectar con tasas porcentuales amplifica o mantiene flujos negativos. "
-            "Sustitúyelo por un FCF normalizado positivo para una valoración consistente."
-        )
-    if fcf_5 <= 0:
-        warnings.append(
-            "El FCF del Año 5 es <= 0; el Valor Terminal por Perpetuidad de Gordon carece de sentido económico positivo."
-        )
-
-    # Valor Terminal (Gordon Growth) y Enterprise Value
-    tv_5 = (fcf_5 * (1.0 + terminal_growth)) / (wacc - terminal_growth)
-    pv_tv = tv_5 / ((1.0 + wacc) ** 5)
-    ev = sum_pv_fcf + pv_tv
-    tv_pct = (pv_tv / ev * 100.0) if ev > 0 else 0.0
-
-    # Puente EV -> Equity Value -> Precio Intrínseco
-    equity_value = ev + float(cash) - float(total_debt)
-    raw_iv = equity_value / float(diluted_shares)
-
-    if raw_iv < 0:
-        warnings.append(
-            f"El Equity Value resultante es negativo ({equity_value:,.0f}); el valor intrínseco "
-            "por acción se acota a 0.00 (responsabilidad limitada)."
-        )
-        intrinsic_value = 0.0
+    if not _finite(diluted_shares) or diluted_shares <= 0:
+        return invalid('El número de acciones debe ser finito y mayor que cero.')
+    if mode is FlowType.FCFF and not all(_finite(v) and v >= 0 for v in (cash, total_debt)):
+        return invalid('El FCFF necesita caja y deuda financiera válidas para pasar de EV a patrimonio.')
+    if not _finite(terminal_growth) or terminal_growth <= -1:
+        return invalid('El crecimiento perpetuo debe ser finito y superior al −100 %.')
+    if not _finite(discount) or discount <= 0 or discount <= terminal_growth:
+        return invalid(f'La tasa {mode.rate_label} debe ser positiva y mayor que g para usar Gordon.')
+    if discount - terminal_growth < .005:
+        warnings.append(f'El diferencial {mode.rate_label} − g es inferior a 50 pb: el valor terminal es muy sensible.')
+    if explicit_flows is not None:
+        if len(explicit_flows) != 5 or not all(_finite(f) for f in explicit_flows):
+            return invalid(f'Introduce cinco flujos anuales {mode.value} finitos.')
+        flows = list(explicit_flows)
+        growth = [None] + [flows[i]/flows[i-1]-1 if flows[i-1]>0 else None for i in range(1,5)]
     else:
-        intrinsic_value = float(raw_iv)
-
-    # Upside = (IV - P) / P   |   Margen de Seguridad = (IV - P) / IV
-    upside_pct = ((intrinsic_value - current_price) / current_price * 100.0) if current_price > 0 else None
-    margin_of_safety_pct = (
-        ((intrinsic_value - current_price) / intrinsic_value * 100.0)
-        if intrinsic_value > 0
-        else None
-    )
-
-    return DCFResult(
-        model_name=model_name,
-        valid=True,
-        ke=float(ke),
-        wacc=float(wacc),
-        terminal_growth=float(terminal_growth),
-        projections=projections,
-        sum_pv_fcf=float(sum_pv_fcf),
-        terminal_value=float(tv_5),
-        pv_terminal_value=float(pv_tv),
-        tv_pct_of_ev=float(tv_pct),
-        enterprise_value=float(ev),
-        cash=float(cash),
-        total_debt=float(total_debt),
-        equity_value=float(equity_value),
-        diluted_shares=float(diluted_shares),
-        intrinsic_value=intrinsic_value,
-        current_price=float(current_price),
-        upside_pct=upside_pct,
-        margin_of_safety_pct=margin_of_safety_pct,
-        warnings=warnings,
-    )
+        if len(growth_rates)!=5 or not all(_finite(g) and g>=-1 for g in growth_rates):
+            return invalid('Se requieren cinco tasas de crecimiento anuales finitas, ninguna inferior a −100 %.')
+        if not _finite(fcf_base):
+            return invalid(f'Introduce una base {mode.value}; CFO − CapEx histórico no se copia automáticamente.')
+        flows, growth, prev = [], growth_rates, fcf_base
+        for g in growth:
+            prev *= 1+g
+            flows.append(prev)
+        if fcf_base<=0:
+            warnings.append('Una base negativa no se recupera por multiplicación. Introduce cinco flujos explícitos si puedes justificar la recuperación.')
+    if not all(_finite(f) for f in flows):
+        return invalid('La proyección excede el rango numérico admitido.')
+    projections = pd.DataFrame([
+        {'Año':f'Año {i}', 'Crecimiento':g, 'FCF_Proyectado':flow, 'Factor_Descuento':factor, 'PV_FCF':flow*factor}
+        for i,(flow,g) in enumerate(zip(flows,growth),1) for factor in [(1/(1+discount))**i]
+    ])
+    next_flow = flows[-1]*(1+terminal_growth)
+    if not _finite(next_flow) or next_flow<=0:
+        return invalid(f'Gordon no es aplicable: el {mode.value} terminal debe ser positivo. Revisa los flujos de recuperación.',projections)
+    pv_flows = float(projections['PV_FCF'].sum())
+    terminal = next_flow/(discount-terminal_growth)
+    pv_tv = terminal*(1/(1+discount))**5
+    total = pv_flows+pv_tv
+    equity = total+cash-total_debt if mode is FlowType.FCFF else total
+    if not all(_finite(n) for n in (pv_flows,terminal,pv_tv,total,equity,equity/diluted_shares)):
+        return invalid('El valor calculado excede el rango numérico admitido.',projections)
+    if equity<0:
+        warnings.append('El valor del patrimonio es negativo antes de aplicar responsabilidad limitada. El valor por acción se acota a cero.')
+    intrinsic = max(0.0,equity/diluted_shares)
+    price = float(current_price) if _finite(current_price) and current_price>0 else 0.0
+    return DCFResult(model_name, True, ke=ke, wacc=wacc, terminal_growth=terminal_growth,
+                     projections=projections,sum_pv_fcf=pv_flows,terminal_value=terminal,pv_terminal_value=pv_tv,
+                     tv_pct_of_ev=(pv_tv/total*100 if total>0 else None),enterprise_value=total if mode is FlowType.FCFF else None,
+                     cash=cash if mode is FlowType.FCFF else None,total_debt=total_debt if mode is FlowType.FCFF else None,
+                     equity_value=equity,diluted_shares=diluted_shares,intrinsic_value=intrinsic,current_price=price,
+                     upside_pct=(intrinsic/price-1)*100 if price else None,
+                     margin_of_safety_pct=(1-price/intrinsic)*100 if price and intrinsic>0 else None,
+                     warnings=warnings,flow_type=mode,discount_rate=discount)
 
 
 def build_sensitivity_matrix(
@@ -203,13 +156,16 @@ def build_sensitivity_matrix(
     wacc_step: float = 0.005,
     g_step: float = 0.005,
     n_steps: int = 3,
+    *,
+    flow_type: FlowType = FlowType.FCFF,
+    explicit_flows: Optional[List[float]] = None,
 ) -> pd.DataFrame:
     """
     Construye una matriz 2D (filas: WACC, columnas: g) con el valor intrínseco por acción.
-    Las combinaciones inválidas (WACC <= g o WACC <= 0) se devuelven como NaN.
+    La misma validación que el modelo marca las combinaciones inválidas como NaN.
     """
-    wacc_grid = [round(base_wacc + i * wacc_step, 6) for i in range(-n_steps, n_steps + 1)]
-    g_grid = [round(base_g + j * g_step, 6) for j in range(-n_steps, n_steps + 1)]
+    wacc_grid = [base_wacc + i * wacc_step for i in range(-n_steps, n_steps + 1)]
+    g_grid = [base_g + j * g_step for j in range(-n_steps, n_steps + 1)]
 
     matrix = pd.DataFrame(
         index=[f"{w:.2%}" for w in wacc_grid],
@@ -219,24 +175,11 @@ def build_sensitivity_matrix(
 
     for w in wacc_grid:
         for g in g_grid:
-            if w <= g or w <= 0.001:
-                matrix.loc[f"{w:.2%}", f"{g:.2%}"] = np.nan
-            else:
-                res = compute_dcf(
-                    model_name="sens",
-                    fcf_base=fcf_base,
-                    growth_rates=growth_rates,
-                    ke=w,
-                    wacc=w,
-                    terminal_growth=g,
-                    cash=cash,
-                    total_debt=total_debt,
-                    diluted_shares=diluted_shares,
-                    current_price=current_price,
-                )
-                matrix.loc[f"{w:.2%}", f"{g:.2%}"] = res.intrinsic_value if res.valid else np.nan
+            result = compute_dcf('sens', fcf_base, growth_rates, w, w, g, cash, total_debt,
+                                 diluted_shares, current_price, flow_type=flow_type, explicit_flows=explicit_flows)
+            matrix.loc[f"{w:.2%}",f"{g:.2%}"] = result.intrinsic_value if result.valid else np.nan
 
-    matrix.index.name = "WACC \\ g"
+    matrix.index.name = f"{FlowType(flow_type).rate_label} / g"
     return matrix
 
 
@@ -248,39 +191,22 @@ def _fmt_scale(val: float) -> str:
 
 
 def build_comparison_table(results: List[DCFResult]) -> pd.DataFrame:
-    """Consolida los resultados de CAPM, APT y FF5 en una tabla ejecutiva."""
+    """Show the basis and applied rate; distinguish a non-applicable bridge from missing data."""
     rows = []
     for r in results:
-        if not r.valid:
-            rows.append(
-                {
-                    "Modelo": r.model_name,
-                    "Ke": f"{r.ke:.2%}" if np.isfinite(r.ke) else "N/D",
-                    "WACC": f"{r.wacc:.2%}" if np.isfinite(r.wacc) else "N/D",
-                    "PV(FCF)": "N/A",
-                    "PV(TV)": "N/A",
-                    "% TV / EV": "N/A",
-                    "Enterprise Value": "N/A",
-                    "Equity Value": "N/A",
-                    "Valor Intrínseco": "N/A (WACC <= g)",
-                    "Margen Seg. (%)": "N/A",
-                    "Upside (%)": "N/A",
-                }
-            )
-        else:
-            rows.append(
-                {
-                    "Modelo": r.model_name,
-                    "Ke": f"{r.ke:.2%}",
-                    "WACC": f"{r.wacc:.2%}",
-                    "PV(FCF)": _fmt_scale(r.sum_pv_fcf),
-                    "PV(TV)": _fmt_scale(r.pv_terminal_value),
-                    "% TV / EV": f"{r.tv_pct_of_ev:.1f}%",
-                    "Enterprise Value": _fmt_scale(r.enterprise_value),
-                    "Equity Value": _fmt_scale(r.equity_value),
-                    "Valor Intrínseco": f"{r.intrinsic_value:,.2f}",
-                    "Margen Seg. (%)": f"{r.margin_of_safety_pct:+.1f}%" if r.margin_of_safety_pct is not None else "N/D",
-                    "Upside (%)": f"{r.upside_pct:+.1f}%" if r.upside_pct is not None else "N/D",
-                }
-            )
+        valid = r.valid
+        rows.append({
+            'Modelo':r.model_name, 'Flujo':r.flow_type.value,
+            'Ke':f'{r.ke:.2%}' if _finite(r.ke) and r.ke>0 else 'N/D',
+            'WACC':f'{r.wacc:.2%}' if _finite(r.wacc) and r.wacc>0 else 'N/D',
+            'Tasa aplicada':f'{r.flow_type.rate_label} {r.discount_rate:.2%}' if _finite(r.discount_rate) else 'N/D',
+            'PV(flujos)':_fmt_scale(r.sum_pv_fcf) if valid else 'N/D',
+            'PV(terminal)':_fmt_scale(r.pv_terminal_value) if valid else 'N/D',
+            '% terminal / valor':f'{r.tv_pct_of_ev:.1f}%' if valid and _finite(r.tv_pct_of_ev) else 'N/D',
+            'Enterprise Value':('No aplica' if r.flow_type is FlowType.FCFE else _fmt_scale(r.enterprise_value) if valid else 'N/D'),
+            'Equity Value':_fmt_scale(r.equity_value) if valid else 'N/D',
+            'Valor Intrínseco':f'{r.intrinsic_value:,.2f}' if valid else 'N/D',
+            'Margen Seg. (%)':f'{r.margin_of_safety_pct:+.1f}%' if valid and _finite(r.margin_of_safety_pct) else 'N/D',
+            'Upside (%)':f'{r.upside_pct:+.1f}%' if valid and _finite(r.upside_pct) else 'N/D',
+        })
     return pd.DataFrame(rows)

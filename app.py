@@ -30,6 +30,7 @@ from visitor_prices import attach_visitor_prices
 
 from dcf_engine import (
     DCFResult,
+    FlowType,
     build_comparison_table,
     build_sensitivity_matrix,
     compute_dcf,
@@ -367,7 +368,7 @@ with dcf_page:
 
     st.info(
         "**Cotizaciones no incluidas por licencia.** Introduce un precio en USD si quieres comparar con el valor "
-        "intrínseco. El DCF con WACC manual funciona sin cotizaciones. Para ejecutar CAPM, APT y Fama-French, "
+        "intrínseco. El DCF con tasa manual funciona sin cotizaciones. Para ejecutar CAPM, APT y Fama-French, "
         "introduce un precio y añade un CSV propio con históricos ajustados de la acción y cierres del S&P 500."
     )
     try:
@@ -429,27 +430,40 @@ with dcf_page:
                 value=round(_clamp(company.effective_tax_rate * 100.0, 0.0, 50.0), 2),
                 step=0.50,
             )
-            fcf_base_m = st.number_input(
-                f"FCF Base Año 0 (en millones de {company.currency})",
-                value=round(company.fcf_base / 1e6, 2) if np.isfinite(company.fcf_base) else None,
-                step=100.0,
-                help="Ajusta este valor manualmente si el último año tuvo partidas extraordinarias o FCF negativo.",
-            )
+            if np.isfinite(company.fcf_base):
+                st.caption(f'CFO − CapEx anual informado: {company.fcf_base / 1e6:,.2f} M USD. No es una base automática FCFF ni FCFE.')
 
         rf_used = rf_pct / 100.0
         kd_used = kd_pct / 100.0
         tax_used = tax_pct / 100.0
-        fcf_base_used = fcf_base_m * 1e6 if fcf_base_m is not None else np.nan
         with st.expander("Ajustes de balance cuando la SEC no devuelve la partida", expanded=False):
             cash_override = st.number_input("Caja y equivalentes (millones USD)", min_value=0.0, value=company.cash_and_equivalents / 1e6 if np.isfinite(company.cash_and_equivalents) else None, step=100.0, key=f"cash_{ticker_input}")
             debt_override = st.number_input("Deuda financiera (millones USD)", min_value=0.0, value=company.total_debt / 1e6 if np.isfinite(company.total_debt) else None, step=100.0, key=f"debt_{ticker_input}")
-            shares_override = st.number_input("Acciones diluidas (millones)", min_value=0.001, value=company.diluted_shares / 1e6 if np.isfinite(company.diluted_shares) else None, step=1.0, key=f"shares_{ticker_input}")
+            shares_override = st.number_input("Acciones para la valoración (millones)", min_value=0.001, value=company.diluted_shares / 1e6 if np.isfinite(company.diluted_shares) else None, step=1.0, key=f"shares_{ticker_input}", help="Si no lo ajustas, se usa el promedio anual diluido de SEC, no acciones diluidas actuales.")
         company = replace(company, cash_and_equivalents=np.nan if cash_override is None else cash_override * 1e6,
                           total_debt=np.nan if debt_override is None else debt_override * 1e6,
                           diluted_shares=np.nan if shares_override is None else shares_override * 1e6)
 
         # --- 3. Proyección de FCF y Valor Terminal ---
-        st.header("3. Proyección FCF (5 años)")
+        st.header("3. Proyección DCF (5 años)")
+        flow_type = st.radio('Flujo que vas a descontar', list(FlowType), index=0,
+                             format_func=lambda f: 'FCFF empresarial · WACC' if f is FlowType.FCFF else 'FCFE del accionista · Ke')
+        if flow_type is FlowType.FCFF:
+            st.caption('FCFF = EBIT × (1 − T) + depreciación y amortización − CapEx − aumento del circulante operativo. Se obtiene EV antes de caja y deuda.')
+        else:
+            st.caption('FCFE = CFO − CapEx + deuda neta emitida, siempre que CFO ya incluya el interés pertinente. El resultado es patrimonio: no se añade caja ni se vuelve a restar deuda.')
+        fcf_base_m = st.number_input(f'Base {flow_type.value} (M USD)', value=None, step=100.0,
+                                      key=f'dcf_base_{ticker_input}_{flow_type.value}',
+                                      help='Introduce una cifra coherente con el método elegido. La app no reclasifica el CFO − CapEx anual.')
+        fcf_base_used = fcf_base_m * 1e6 if fcf_base_m is not None else np.nan
+        input_flows = st.checkbox('Introducir los cinco flujos directamente', key=f'dcf_manual_flows_{flow_type.value}')
+        explicit_flows = None
+        if input_flows:
+            st.caption('Puedes reflejar pérdidas en los primeros años. El flujo terminal debe ser positivo y sostenible.')
+            values = [st.number_input(f'{flow_type.value} año {yr} (M USD)', value=None, step=100.0,
+                                      key=f'dcf_cash_flow_{ticker_input}_{flow_type.value}_{yr}') for yr in range(1,6)]
+            explicit_flows = [round(v*1e6,6) if v is not None else np.nan for v in values]
+
         hist_g_pct = (
             round(_clamp(company.historical_fcf_cagr * 100.0, -20.0, 35.0), 2)
             if company.historical_fcf_cagr is not None
@@ -459,7 +473,7 @@ with dcf_page:
         proj_mode = st.radio(
             "Modo de crecimiento anual",
             ["Escenarios (Base / Cons. / Opt.)", "Crecimiento Histórico Medio", "Manual por Año"],
-            index=0,
+            index=0, disabled=input_flows,
         )
 
         if proj_mode == "Crecimiento Histórico Medio":
@@ -472,7 +486,7 @@ with dcf_page:
             )
             growth_rates = [g_hist_override / 100.0] * 5
             if company.historical_fcf_cagr is not None:
-                st.caption(f"CAGR histórica detectada: **{company.historical_fcf_cagr:.2%}**")
+                st.caption(f"Referencia histórica de CFO − CapEx: **{company.historical_fcf_cagr:.2%}**. No es crecimiento observado de FCFF o FCFE.")
         elif proj_mode == "Escenarios (Base / Cons. / Opt.)":
             scenario = st.selectbox("Escenario", ["Base", "Conservador", "Optimista"], index=0)
             delta_map = {"Conservador": -3.0, "Base": 0.0, "Optimista": 3.0}
@@ -507,11 +521,11 @@ with dcf_page:
 
         terminal_g_pct = st.slider(
             "Crecimiento perpetuo g (%)",
-            min_value=0.0,
+            min_value=-5.0,
             max_value=5.0,
             value=2.5,
             step=0.1,
-            help="Debe ser inferior al WACC y típicamente alineado con inflación/PIB nominal de largo plazo (2.0% - 3.0%).",
+            help="Debe ser menor que la tasa de descuento y coherente con la reinversión y la rentabilidad a largo plazo. La app no demuestra la sostenibilidad del supuesto.",
         )
         terminal_g = terminal_g_pct / 100.0
 
@@ -597,17 +611,16 @@ with dcf_page:
                 )
                 ff_premia[col] = val_pct / 100.0
 
-        st.header("5. Valoración con WACC manual")
-        wacc_manual_pct = st.number_input("WACC manual (%)", min_value=0.1, max_value=50.0,
-                                          value=None, step=0.1, key=f"manual_wacc_{ticker_input}",
-                                          help="Supuesto del usuario. No sustituye ni se presenta como un resultado de las regresiones.")
+        st.header(f'5. Valoración con {flow_type.rate_label} manual')
+        manual_rate_pct = st.number_input(f'{flow_type.rate_label} manual (%)', min_value=0.1, max_value=50.0,
+                                          value=None, step=0.1, key=f'dcf_manual_rate_{ticker_input}_{flow_type.value}',
+                                          help='Supuesto del usuario. No es un resultado de las regresiones.')
         _render_support_sidebar()
 
     # ---------------------------------------------------------------------------
     # Ejecución de Modelos de Descuento y Motor DCF (recálculo instantáneo)
     # ---------------------------------------------------------------------------
     has_cap = np.isfinite(company.market_cap) and company.market_cap > 0
-    can_value = all(np.isfinite(v) for v in (fcf_base_used, company.cash_and_equivalents, company.total_debt, company.diluted_shares))
     can_regress = has_cap and np.isfinite(company.total_debt) and not bundle.stock_returns.empty
     if can_regress:
         reg_capm = run_capm(
@@ -632,21 +645,21 @@ with dcf_page:
         reg_capm, reg_apt, reg_ff5 = [RegressionSummary(n, False, missing) for n in ("CAPM", "APT (Macro)", "Fama-French 5F")]
     dcf_results: List[DCFResult] = []
     options = [(r.model_name, r.ke, r.wacc, r.available, r.error_message) for r in (reg_capm, reg_apt, reg_ff5)]
-    if wacc_manual_pct is not None:
-        options.append(("WACC manual", np.nan, wacc_manual_pct / 100.0, True, None))
+    manual_label = f'{flow_type.rate_label} manual'
+    if manual_rate_pct is not None:
+        manual = manual_rate_pct/100.0
+        options.append((manual_label, manual if flow_type is FlowType.FCFE else np.nan,
+                        manual if flow_type is FlowType.FCFF else np.nan, True, None))
     for name, ke, wacc, available, error in options:
-        if not available or not can_value:
-            dcf_results.append(DCFResult(model_name=name, valid=False,
-                error_message=error or "Completa los datos de flujo de caja y balance que figuran como N/D.",
-                ke=np.nan, wacc=np.nan, terminal_growth=terminal_g))
+        if not available:
+            dcf_results.append(DCFResult(model_name=name, valid=False, error_message=error,
+                                         ke=np.nan, wacc=np.nan, terminal_growth=terminal_g, flow_type=flow_type))
             continue
         result = compute_dcf(model_name=name, fcf_base=fcf_base_used, growth_rates=growth_rates,
                              ke=ke, wacc=wacc, terminal_growth=terminal_g,
                              cash=company.cash_and_equivalents, total_debt=company.total_debt,
-                             diluted_shares=company.diluted_shares, current_price=company.current_price)
-        if company.current_price <= 0:
-            result.margin_of_safety_pct = None
-            result.upside_pct = None
+                             diluted_shares=company.diluted_shares, current_price=company.current_price,
+                             flow_type=flow_type, explicit_flows=explicit_flows)
         dcf_results.append(result)
 
     # Encabezado con perfil del activo
@@ -654,6 +667,7 @@ with dcf_page:
     if company.sec_source:
         st.link_button("Consultar presentaciones SEC del emisor", company.sec_source)
 
+    st.caption("El valor depende de los flujos que introduzcas. Esta versión valida las condiciones numéricas de Gordon; no prueba que se pueda sostener la reinversión terminal ni alinea todavía los cortes de todas las cifras SEC.")
     all_warnings = company.warnings + bundle.warnings
     if all_warnings:
         with st.expander(f"Avisos de calidad de datos ({len(all_warnings)})", expanded=False):
@@ -676,9 +690,9 @@ with dcf_page:
         k1, k2 = st.columns(2)
         k1.metric("Precio aportado", f"{sym}{company.current_price:,.2f}" if company.current_price>0 else "No introducido")
         k2.metric("Capitalización de referencia", _fmt_big_number(company.market_cap, sym))
-        shown = [r for r in dcf_results if can_regress or r.model_name=="WACC manual"]
+        shown = [r for r in dcf_results if can_regress or r.model_name==manual_label]
         if not shown:
-            st.info("Introduce un WACC manual en la barra lateral o añade tu histórico y precio para ver valoraciones.")
+            st.info(f"Introduce {flow_type.value} y un {flow_type.rate_label} manual en la barra lateral o añade el histórico y los datos necesarios para los modelos.")
         for col_kpi, res in zip(st.columns(len(shown)) if shown else [], shown):
             if res.valid:
                 delta_txt = f"MoS: {res.margin_of_safety_pct:+.1f}% | Upside: {res.upside_pct:+.1f}%" if res.margin_of_safety_pct is not None and res.upside_pct is not None else None
@@ -743,7 +757,7 @@ with dcf_page:
         if valid_dcfs:
             st.markdown("#### Proyección de Flujos de Caja Descontados (5 años)")
             sel_name = st.selectbox(
-                "Mostrar flujos descontados con el WACC de:",
+                f"Mostrar flujos descontados con {flow_type.rate_label} de:",
                 [r.model_name for r in valid_dcfs],
                 index=0,
             )
@@ -761,7 +775,7 @@ with dcf_page:
                     go.Bar(
                         x=proj["Año"],
                         y=proj["FCF_Proyectado"] / divisor,
-                        name="FCF Proyectado (Nominal)",
+                        name=f"{flow_type.value} proyectado (nominal)",
                         marker_color="#60A5FA",
                     )
                 )
@@ -769,13 +783,13 @@ with dcf_page:
                     go.Bar(
                         x=proj["Año"],
                         y=proj["PV_FCF"] / divisor,
-                        name=f"Valor Presente FCF (WACC {sel_dcf.wacc:.2%})",
+                        name=f"PV({flow_type.value}) · {flow_type.rate_label} {sel_dcf.discount_rate:.2%}",
                         marker_color=MODEL_COLORS.get(sel_dcf.model_name, "#1D4ED8"),
                     )
                 )
                 fig_proj.update_layout(
                     barmode="group",
-                    title=f"FCF Nominal vs. Descontado — {sel_dcf.model_name}",
+                    title=f"{flow_type.value} nominal y descontado · {sel_dcf.model_name}",
                     yaxis_title=f"{unit_long} ({company.currency})",
                     height=340,
                     margin=dict(t=45, b=30, l=40, r=20),
@@ -787,8 +801,8 @@ with dcf_page:
                 proj_fmt = proj.copy()
                 proj_fmt["FCF_Proyectado"] = proj_fmt["FCF_Proyectado"] / divisor
                 proj_fmt["PV_FCF"] = proj_fmt["PV_FCF"] / divisor
-                fcf_col_lbl = f"FCF ({unit_label})"
-                pv_col_lbl = f"PV(FCF) ({unit_label})"
+                fcf_col_lbl = f"{flow_type.value} ({unit_label})"
+                pv_col_lbl = f"PV({flow_type.value}) ({unit_label})"
                 st.dataframe(
                     proj_fmt.rename(
                         columns={
@@ -802,15 +816,15 @@ with dcf_page:
                             fcf_col_lbl: "{:,.2f}",
                             "Factor Desc.": "{:.4f}",
                             pv_col_lbl: "{:,.2f}",
-                        }
+                        }, na_rep="N/D"
                     ),
                     width="stretch",
                     hide_index=True,
                 )
                 st.info(
                     f"**Valor Terminal (Año 5):** {_fmt_big_number(sel_dcf.terminal_value, sym)}  \n"
-                    f"**PV(Valor Terminal):** {_fmt_big_number(sel_dcf.pv_terminal_value, sym)} "
-                    f"({sel_dcf.tv_pct_of_ev:.1f}% del EV)"
+                    f"**PV(Valor Terminal):** {_fmt_big_number(sel_dcf.pv_terminal_value, sym)} " +
+                    (f"({sel_dcf.tv_pct_of_ev:.1f}% del {'EV' if flow_type is FlowType.FCFF else 'patrimonio'})" if sel_dcf.tv_pct_of_ev is not None else "")
                 )
 
     # ---------------------------------------------------------------------------
@@ -900,7 +914,7 @@ with dcf_page:
     with tab_sens:
         valid_dcfs_s = [r for r in dcf_results if r.valid]
         if valid_dcfs_s:
-            st.markdown("#### Matriz de Sensibilidad 2D: Valor Intrínseco (WACC vs. g)")
+            st.markdown(f"#### Matriz de sensibilidad: {flow_type.rate_label} frente a g")
             sc1, sc2, sc3 = st.columns(3)
             with sc1:
                 sens_model_name = st.selectbox(
@@ -909,7 +923,7 @@ with dcf_page:
                     index=0,
                 )
             with sc2:
-                wacc_step_pct = st.select_slider("Paso de WACC (%)", options=[0.25, 0.50, 0.75, 1.0], value=0.50)
+                wacc_step_pct = st.select_slider(f"Paso de {flow_type.rate_label} (%)", options=[0.25, 0.50, 0.75, 1.0], value=0.50)
             with sc3:
                 g_step_pct = st.select_slider("Paso de g (%)", options=[0.25, 0.50, 0.75], value=0.50)
 
@@ -917,7 +931,7 @@ with dcf_page:
             sens_df = build_sensitivity_matrix(
                 fcf_base=fcf_base_used,
                 growth_rates=growth_rates,
-                base_wacc=sens_target.wacc,
+                base_wacc=sens_target.discount_rate,
                 base_g=terminal_g,
                 cash=company.cash_and_equivalents,
                 total_debt=company.total_debt,
@@ -925,7 +939,7 @@ with dcf_page:
                 current_price=company.current_price,
                 wacc_step=wacc_step_pct / 100.0,
                 g_step=g_step_pct / 100.0,
-                n_steps=3,
+                n_steps=3, flow_type=flow_type, explicit_flows=explicit_flows,
             )
 
             text_matrix = [
@@ -942,24 +956,24 @@ with dcf_page:
                     text=text_matrix,
                     texttemplate="%{text}",
                     colorbar=dict(title=f"Valor ({company.currency})"),
-                    hovertemplate="WACC: %{y}<br>g: %{x}<br>Valor Intrínseco: %{text}<extra></extra>",
+                    hovertemplate=flow_type.rate_label + ": %{y}<br>g: %{x}<br>Valor Intrínseco: %{text}<extra></extra>",
                 )
             )
             fig_heat.update_layout(
                 title=(f"Valor por acción frente al precio aportado de {sym}{company.current_price:,.2f}"
                        if company.current_price > 0 else "Valor por acción sin precio de referencia"),
                 xaxis_title="Tasa de crecimiento perpetuo (g)",
-                yaxis_title="WACC",
+                yaxis_title=flow_type.rate_label,
                 height=430,
                 margin=dict(t=50, b=45, l=65, r=20),
             )
             st.plotly_chart(fig_heat, width="stretch")
         else:
-            st.warning("Ningún modelo DCF es válido actualmente (verifica que WACC > g).")
+            st.warning(f"No hay un escenario {flow_type.value} válido: consulta el motivo en Resumen y Valoración DCF.")
 
         ch1, ch2 = st.columns(2)
         with ch1:
-            st.markdown("#### Histórico de Free Cash Flow (OCF - CapEx)")
+            st.markdown("#### Histórico contable: CFO − CapEx (no FCFF ni FCFE)")
             if not company.historical_fcf.empty:
                 hf = company.historical_fcf.copy()
                 max_abs = float(hf["FCF"].abs().max())
@@ -979,7 +993,7 @@ with dcf_page:
                         x=hf["Year"],
                         y=hf["FCF"] / hf_div,
                         mode="lines+markers",
-                        name="Free Cash Flow",
+                        name="CFO − CapEx",
                         line=dict(color="#059669", width=3),
                         marker=dict(size=8),
                     )
@@ -1022,7 +1036,7 @@ with dcf_page:
         with ic1:
             snap_df = pd.DataFrame(
                 [
-                    ("Acciones diluidas", f"{company.diluted_shares / 1e6:,.2f}M"),
+                    ("Acciones para valoración (promedio diluido SEC si no editas)", f"{company.diluted_shares / 1e6:,.2f}M" if np.isfinite(company.diluted_shares) else "N/D"),
                     ("Deuda total financiera (D)", _fmt_big_number(company.total_debt, sym)),
                     ("Caja y activos líquidos corrientes compatibles", _fmt_big_number(company.cash_and_equivalents, sym)),
                     ("Deuda Neta (D - Cash)", _fmt_big_number(company.total_debt - company.cash_and_equivalents, sym)),

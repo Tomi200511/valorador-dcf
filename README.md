@@ -14,7 +14,7 @@ valorador-dcf/
 ├── README.md             # Guía de instalación y uso
 ├── data_loader.py        # SEC EDGAR, FRED y Kenneth French
 ├── discount_models.py    # Regresiones OLS (CAPM, APT, FF5) y cálculo de WACC
-├── dcf_engine.py         # Proyección FCF, Valor Terminal Gordon y sensibilidad 2D
+├── dcf_engine.py         # FCFF/WACC, FCFE/Ke, Gordon y sensibilidad 2D
 ├── sec_client.py          # Peticiones acotadas a EDGAR
 ├── sec_fundamentals.py    # Selección de datos XBRL por presentación, ejercicio y moneda
 ├── visitor_prices.py      # Validación del histórico aportado por cada visitante
@@ -38,7 +38,17 @@ Selecciona `main`, `app.py` y Python 3.12. En **Advanced settings → Secrets**,
 
 ### Cotizaciones e histórico propios
 
-El motor DCF no rellena automáticamente el precio ni reutiliza un índice de pago. Introduce un precio de referencia en USD para ver la diferencia frente al valor intrínseco. Sin histórico, selecciona un **WACC manual** si quieres valorar: no es una tasa estimada por regresión. Para usar CAPM, APT macro y Fama-French, aporta también un CSV con cierres de meses consecutivos (61 cierres dan 60 retornos), en USD, con la cabecera `date,ticker,stock_adjusted_close,sp500_close`. Usa cierres de acción ajustados por splits y dividendos y cierres del índice S&P 500, no de un ETF. Los modelos necesitan suficientes meses compartidos con sus factores y una capitalización de referencia estimable o aportada. El CSV y el precio se usan solo en la propia sesión, sin caché compartida ni descarga pública. No aportes datos que no tengas derecho a usar.
+El motor DCF no rellena automáticamente el precio ni reutiliza un índice de pago. Introduce un precio de referencia en USD para ver la diferencia frente al valor intrínseco. Sin histórico puedes usar **WACC manual** para FCFF o **Ke manual** para FCFE: no son tasas estimadas por regresión. Para usar CAPM, APT macro y Fama-French, aporta también un CSV con cierres de meses consecutivos (61 cierres dan 60 retornos), en USD, con la cabecera `date,ticker,stock_adjusted_close,sp500_close`. Usa cierres de acción ajustados por splits y dividendos y cierres del índice S&P 500, no de un ETF. Los modelos necesitan suficientes meses compartidos con sus factores y una capitalización de referencia estimable o aportada. El CSV y el precio se usan solo en la propia sesión, sin caché compartida ni descarga pública. No aportes datos que no tengas derecho a usar.
+
+### Base del DCF y validez de Gordon
+
+Elige el tipo de flujo y facilita una base en millones USD para los cinco años de crecimiento, o introduce los cinco flujos directamente. El histórico SEC de CFO − CapEx se sigue mostrando, pero no se pasa automáticamente a la valoración: sin reconciliar intereses y financiación no es indistintamente FCFF o FCFE.
+
+- **FCFF empresarial**: descuenta al WACC, obtiene Enterprise Value y aplica el puente provisional de caja y deuda para llegar a Equity Value. Una base posible es EBIT × (1 − T) + D&A − CapEx − variación del circulante operativo.
+- **FCFE del accionista**: descuenta al coste del capital propio (Ke), obtiene Equity Value y no vuelve a aplicar caja o deuda. Una conciliación desde CFO solo es apropiada si su clasificación contable es compatible y se incluye la financiación neta.
+- **Gordon**: el flujo terminal debe ser positivo, y la tasa debe ser positiva y mayor que g. Un flujo inicial negativo no se vuelve positivo por multiplicación. Si hay recuperación justificada, puedes escribir cinco flujos explícitos. La tabla y matriz 7 × 7 usan los mismos criterios; las combinaciones no válidas no dan un precio.
+
+Esta etapa valida la consistencia matemática y el emparejamiento de flujo/tasa. La automatización de bases FCFF/FCFE, el corte común de todas las cifras, la reconciliación completa de caja/deuda y la dilución a fecha siguen pendientes. Si no se modifica la cifra de acciones, el valor usa el promedio diluido anual de SEC como aproximación, no acciones diluidas actuales. El simulador de beneficios, dividendos y múltiplo de salida de la Mesa no cambia.
 
 ## Notas Técnicas
 
@@ -46,7 +56,7 @@ El motor DCF no rellena automáticamente el precio ni reutiliza un índice de pa
 - **Escalado en APT**: los regresores macroeconómicos se escalan por $\sigma_{\text{mkt}} / \sigma_k$ para expresar las betas en una escala comparable a la beta bursátil sin alterar $R^2$, $t$-stats ni $p$-values (se incluye también `Beta_Raw`).
 - **Tasa libre de riesgo**: se usa `GS10` de la Reserva Federal, consultada vía FRED para el descuento prospectivo y `RF` mensual de Fama-French para los excesos de retorno históricos.
 - **Cobertura SEC**: empresas con cuentas consolidadas US-GAAP compatibles, en USD; el extractor no presupone cifras para bancos, IFRS, sociedades con varias clases ni partidas sin etiquetas. Los supuestos de caja, deuda o acciones diluidas se pueden aportar si faltan.
-- **Manejo de errores**: si faltan datos, un ticker tiene FCF negativo o `WACC <= g`, la interfaz muestra avisos claros y permite ajustar manualmente los parámetros desde la barra lateral.
+- **Manejo de errores**: si faltan datos, Gordon no cumple su dominio o el flujo terminal es negativo o cero, la interfaz muestra avisos claros y permite ajustar manualmente los parámetros desde la barra lateral.
 
 ## Inicio: mercados y noticias
 
