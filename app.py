@@ -31,6 +31,9 @@ from mesa_view import render_mesa
 from visitor_prices import attach_visitor_prices
 from finance_ai_help import render_finance_help
 
+from dcf_equity_ui import CLAIM_LABELS, render_dcf_equity_controls
+from dcf_equity import Claim, NumberStatus, ShareQuality
+
 from dcf_engine import (
     DCFError,
     DCFResult,
@@ -463,14 +466,6 @@ with dcf_page:
         rf_used = rf_pct / 100.0
         kd_used = kd_pct / 100.0
         tax_used = tax_pct / 100.0
-        with st.expander("Ajustes de balance cuando la SEC no devuelve la partida", expanded=False):
-            cash_override = st.number_input("Caja y equivalentes (millones USD)", min_value=0.0, value=company.cash_and_equivalents / 1e6 if np.isfinite(company.cash_and_equivalents) else None, step=100.0, key=f"cash_{ticker_input}_{as_of}")
-            debt_override = st.number_input("Deuda financiera (millones USD)", min_value=0.0, value=company.total_debt / 1e6 if np.isfinite(company.total_debt) else None, step=100.0, key=f"debt_{ticker_input}_{as_of}")
-            shares_override = st.number_input("Acciones para la valoración (millones)", min_value=0.001, value=company.diluted_shares / 1e6 if np.isfinite(company.diluted_shares) else None, step=1.0, key=f"shares_{ticker_input}_{as_of}", help="Si no lo ajustas, se usa el promedio anual diluido de SEC, no acciones diluidas actuales.")
-        company = replace(company, cash_and_equivalents=np.nan if cash_override is None else cash_override * 1e6,
-                          total_debt=np.nan if debt_override is None else debt_override * 1e6,
-                          diluted_shares=np.nan if shares_override is None else shares_override * 1e6)
-
         # --- 3. Proyección de FCF y Valor Terminal ---
         st.header("3. Proyección DCF (5 años)")
         flow_type = st.radio('Flujo que vas a descontar', list(FlowType), index=0,
@@ -479,6 +474,8 @@ with dcf_page:
             st.caption('FCFF = EBIT × (1 − T) + depreciación y amortización − CapEx − aumento del circulante operativo. Se obtiene EV antes de caja y deuda.')
         else:
             st.caption('FCFE = CFO − CapEx + deuda neta emitida, siempre que CFO ya incluya el interés pertinente. El resultado es patrimonio: no se añade caja ni se vuelve a restar deuda.')
+        share_basis,share_label,bridge_ctx=render_dcf_equity_controls(company,as_of,flow_type is FlowType.FCFF)
+        company=replace(company,diluted_shares=share_basis.count if share_basis.count is not None else np.nan)
         fcf_base_m = st.number_input(f'Base {flow_type.value} (M USD)', value=None, step=100.0,
                                       key=f'dcf_base_{ticker_input}_{flow_type.value}',
                                       help='Introduce una cifra coherente con el método elegido. La app no reclasifica el CFO − CapEx anual.')
@@ -688,7 +685,7 @@ with dcf_page:
                              ke=ke, wacc=wacc, terminal_growth=terminal_g,
                              cash=company.cash_and_equivalents, total_debt=company.total_debt,
                              diluted_shares=company.diluted_shares, current_price=company.current_price,
-                             flow_type=flow_type, explicit_flows=explicit_flows)
+                             flow_type=flow_type, explicit_flows=explicit_flows, bridge_context=bridge_ctx)
         dcf_results.append(result)
 
     render_finance_help('inputs','dcf_inputs')
@@ -720,10 +717,35 @@ with dcf_page:
                     src.append({"Partida":label,"Base":"Saldo SEC" if np.isfinite(used) and np.isclose(used,r.value,rtol=1e-10,atol=.01) else "Saldo SEC sustituido o no usado",
                                 "Valor":r.value,"Unidad":r.unit,"Inicio":"No aplica", "Cierre":r.end,"Publicado":r.filing.filed,"Etiqueta":r.tag,"SEC":r.filing.url})
             st.dataframe(pd.DataFrame(src),hide_index=True,width="stretch",column_config={"SEC":st.column_config.LinkColumn("Documento SEC",display_text="Abrir"),"Valor":st.column_config.NumberColumn("Valor",format="localized")})
-            st.caption("Los importes del puente que edites son supuestos manuales vinculados al corte, no partidas publicadas. El promedio de acciones diluidas puede pertenecer al FY: no es una medición puntual.")
+            st.caption("Las referencias SEC no se traspasan solas al puente: caja excedentaria, deuda y arrendamientos requieren conciliar su alcance. El promedio diluido del BPA no es un conteo puntual.")
             if period.latest_annual:
                 fy=period.latest_annual
                 st.caption(f"FY descriptivo: {fy.start} a {fy.end}, CFO − CapEx {fy.descriptive_cfo_less_capex / 1e6:,.2f} M {fy.currency}.")
+    st.caption(f'Base por acción: {share_label}.' + (f' Fecha {share_basis.on}.' if share_basis.count else ''))
+    if share_basis.basis in {ShareQuality.BASICAS,ShareQuality.RSU_SCENARIO}:
+        st.warning('El valor por acción y toda la sensibilidad son provisionales. El conteo no demuestra dilución total.')
+    if flow_type is FlowType.FCFF:
+        bridge_preview=bridge_ctx.apply(0.)
+        if bridge_preview.missing:
+            st.caption('Puente: no se publica patrimonio si hay partidas sin conciliar. Revisa los controles de la barra lateral.')
+        if bridge_preview.status=='VALID':
+            st.caption(f'Puente al {bridge_ctx.balance_date}: ajuste neto a EV {_fmt_big_number(bridge_preview.adjusted_from_ev, sym)}. Partidas introducidas por el usuario.')
+        with st.expander('Conciliación de EV a patrimonio común',expanded=False):
+            items={x.claim:x for x in bridge_ctx.items}
+            rows=[]
+            for claim,label in CLAIM_LABELS.items():
+                row=items.get(claim)
+                if claim is Claim.LEASES and claim.value not in bridge_preview.missing and not row:
+                    treatment=('Incluido en deuda' if bridge_ctx.financing_lease_already_in_debt else 'No se resta por separado; revisar política del FCFF')
+                    rows.append({'Partida':label,'Importe':'No separado','Estado':treatment,'Cierre':'','Disponible':''})
+                elif row:
+                    rows.append({'Partida':label,'Importe':_fmt_big_number(row.amount,sym) if row.amount is not None else 'No aplica',
+                                 'Estado':'No aplica, según revisión manual' if row.state is NumberStatus.NA else 'Supuesto manual',
+                                 'Cierre':str(row.as_at),'Disponible':str(row.available)})
+                else:
+                    rows.append({'Partida':label,'Importe':'N/D','Estado':'Pendiente de conciliar','Cierre':'','Disponible':''})
+            st.dataframe(pd.DataFrame(rows),width='stretch',hide_index=True)
+
     if company.reference_price_date:
         st.caption(f"Precio manual de referencia: {company.reference_price_date}. No es una cotización automática.")
     all_warnings = company.warnings + bundle.warnings
@@ -811,7 +833,7 @@ with dcf_page:
         )
 
         # Detalle de proyección a 5 años
-        valid_dcfs = [r for r in dcf_results if r.valid]
+        valid_dcfs = [r for r in dcf_results if not r.projections.empty and (r.valid or r.enterprise_value is not None or r.equity_value is not None)]
         if valid_dcfs:
             st.markdown("#### Proyección de Flujos de Caja Descontados (5 años)")
             sel_name = st.selectbox(
@@ -850,8 +872,8 @@ with dcf_page:
                     title=f"{flow_type.value} nominal y descontado · {sel_dcf.model_name}",
                     yaxis_title=f"{unit_long} ({company.currency})",
                     height=340,
-                    margin=dict(t=45, b=30, l=40, r=20),
-                    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+                    margin=dict(t=45, b=85, l=40, r=20),
+                    legend=dict(orientation="h", yanchor="top", y=-0.28, xanchor="left", x=0),
                 )
                 st.plotly_chart(fig_proj, width="stretch")
 
@@ -999,7 +1021,7 @@ with dcf_page:
                 current_price=company.current_price,
                 wacc_step=wacc_step_pct / 100.0,
                 g_step=g_step_pct / 100.0,
-                n_steps=3, flow_type=flow_type, explicit_flows=explicit_flows,
+                n_steps=3, flow_type=flow_type, explicit_flows=explicit_flows, bridge_context=bridge_ctx,
             )
 
             text_matrix = [
@@ -1105,10 +1127,9 @@ with dcf_page:
         with ic1:
             snap_df = pd.DataFrame(
                 [
-                    (f"Acciones para valoración (promedio SEC FY {company.annual_average_shares_fy or 'N/D'} si no editas)", f"{company.diluted_shares / 1e6:,.2f}M" if np.isfinite(company.diluted_shares) else "N/D"),
+                    (f"Acciones para valoración ({share_label})", f"{company.diluted_shares / 1e6:,.2f}M" if np.isfinite(company.diluted_shares) else "N/D"),
                     ("Deuda total financiera (D)", _fmt_big_number(company.total_debt, sym)),
-                    ("Caja y activos líquidos corrientes compatibles", _fmt_big_number(company.cash_and_equivalents, sym)),
-                    ("Deuda Neta (D - Cash)", _fmt_big_number(company.total_debt - company.cash_and_equivalents, sym)),
+                    ("Caja y activos líquidos SEC, no caja excedentaria", _fmt_big_number(company.cash_and_equivalents, sym)),
                     ("Gastos financieros (último año)", _fmt_big_number(company.interest_expense, sym)),
                     ("Kd aplicado", f"{kd_used:.2%}"),
                     ("Tasa impositiva T aplicada", f"{tax_used:.2%}"),

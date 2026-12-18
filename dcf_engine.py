@@ -19,6 +19,8 @@ from typing import List, Optional
 import numpy as np
 import pandas as pd
 
+from dcf_equity import BridgeContext
+
 
 class FlowType(StrEnum):
     FCFF = 'FCFF'
@@ -141,6 +143,7 @@ def compute_dcf(
     *,
     flow_type: FlowType = FlowType.FCFF,
     explicit_flows: Optional[List[float]] = None,
+    bridge_context: BridgeContext | None = None,
 ) -> DCFResult:
     """Discount a named basis; FCFF uses WACC and an EV bridge, FCFE uses Ke directly."""
     try:
@@ -158,9 +161,9 @@ def compute_dcf(
                          terminal_growth=terminal_growth, current_price=price,
                          projections=projections if projections is not None else pd.DataFrame(), warnings=warnings)
 
-    if not _finite(diluted_shares) or diluted_shares <= 0:
+    if bridge_context is None and (not _finite(diluted_shares) or diluted_shares <= 0):
         return invalid(DCFError.SHARES_INVALID, 'El número de acciones debe ser finito y mayor que cero.')
-    if mode is FlowType.FCFF and not all(_finite(v) and v >= 0 for v in (cash, total_debt)):
+    if bridge_context is None and mode is FlowType.FCFF and not all(_finite(v) and v >= 0 for v in (cash, total_debt)):
         return invalid(DCFError.BRIDGE_INCOMPLETE, 'El FCFF necesita caja y deuda financiera válidas para pasar de EV a patrimonio.')
     if explicit_flows is not None:
         flows = _five(explicit_flows)
@@ -205,7 +208,26 @@ def compute_dcf(
         pv_flows = fsum(pvs)
         pv_tv = terminal * factors[-1]
         total = fsum((pv_flows, pv_tv))
-        equity = fsum((total, float(cash), -float(total_debt))) if mode is FlowType.FCFF else total
+        if not all(_finite(n) for n in (pv_flows,pv_tv,total)):
+            raise OverflowError
+        if mode is FlowType.FCFF and bridge_context is not None:
+            bridge = bridge_context.apply(total)
+            equity = bridge.equity_common
+            if equity is None:
+                partial = invalid(DCFError.BRIDGE_INCOMPLETE,
+                                  'EV calculado. Patrimonio y valor por acción en N/D: revisa las partidas y el tratamiento de arrendamientos del puente.', projections)
+                partial.sum_pv_fcf,partial.pv_terminal_value,partial.terminal_value = pv_flows,pv_tv,terminal
+                partial.enterprise_value = total
+                return partial
+        else:
+            equity = fsum((total, float(cash), -float(total_debt))) if mode is FlowType.FCFF else total
+        if not _finite(diluted_shares) or diluted_shares <= 0:
+            partial = invalid(DCFError.SHARES_INVALID,
+                              'Valor por acción en N/D: falta un conteo puntual de acciones aplicable al corte.', projections)
+            partial.sum_pv_fcf,partial.pv_terminal_value,partial.terminal_value = pv_flows,pv_tv,terminal
+            partial.enterprise_value = total if mode is FlowType.FCFF else None
+            partial.equity_value = equity
+            return partial
         raw_per_share = equity / float(diluted_shares)
     except (OverflowError, ValueError):
         return invalid(DCFError.NONFINITE_VALUE, 'El valor calculado excede el rango numérico admitido.', projections)
@@ -230,9 +252,9 @@ def valuation_snapshot(result: DCFResult) -> dict:
     return {'valid':result.valid, 'error_code':result.error_code.value if result.error_code else None,
             'error_message':result.error_message, 'flow_type':result.flow_type.value if result.flow_type else None,
             'discount_rate':_optional(result.discount_rate), 'terminal_growth':_optional(result.terminal_growth),
-            'terminal_value':_optional(result.terminal_value) if result.valid else None,
-            'enterprise_value':_optional(result.enterprise_value) if result.valid else None,
-            'equity_value':_optional(result.equity_value) if result.valid else None,
+            'terminal_value':_optional(result.terminal_value),
+            'enterprise_value':_optional(result.enterprise_value),
+            'equity_value':_optional(result.equity_value),
             'intrinsic_value':_optional(result.intrinsic_value) if result.valid else None}
 
 
@@ -251,6 +273,7 @@ def build_sensitivity_matrix(
     *,
     flow_type: FlowType = FlowType.FCFF,
     explicit_flows: Optional[List[float]] = None,
+    bridge_context: BridgeContext | None = None,
 ) -> pd.DataFrame:
     """
     Construye una matriz 2D (filas: WACC, columnas: g) con el valor intrínseco por acción.
@@ -279,7 +302,7 @@ def build_sensitivity_matrix(
         row_codes = []
         for j,g in enumerate(g_grid):
             result = compute_dcf('sens', fcf_base, growth_rates, w, w, g, cash, total_debt,
-                                 diluted_shares, current_price, flow_type=flow_type, explicit_flows=explicit_flows)
+                                 diluted_shares, current_price, flow_type=flow_type, explicit_flows=explicit_flows, bridge_context=bridge_context)
             if result.valid:
                 vals[i,j] = result.intrinsic_value
             row_codes.append(result.error_code.value if result.error_code else None)
@@ -310,11 +333,11 @@ def build_comparison_table(results: List[DCFResult]) -> pd.DataFrame:
             'Ke':f'{r.ke:.2%}' if _finite(r.ke) and r.ke>0 else 'N/D',
             'WACC':f'{r.wacc:.2%}' if _finite(r.wacc) and r.wacc>0 else 'N/D',
             'Tasa aplicada':f'{r.flow_type.rate_label} {r.discount_rate:.2%}' if r.flow_type and _finite(r.discount_rate) and r.discount_rate > 0 else 'N/D',
-            'PV(flujos)':_fmt_scale(r.sum_pv_fcf) if valid else 'N/D',
-            'PV(terminal)':_fmt_scale(r.pv_terminal_value) if valid else 'N/D',
+            'PV(flujos)':_fmt_scale(r.sum_pv_fcf) if _finite(r.sum_pv_fcf) else 'N/D',
+            'PV(terminal)':_fmt_scale(r.pv_terminal_value) if _finite(r.pv_terminal_value) else 'N/D',
             '% terminal / valor':f'{r.tv_pct_of_ev:.1f}%' if valid and _finite(r.tv_pct_of_ev) else 'N/D',
-            'Enterprise Value':('No aplica' if r.flow_type is FlowType.FCFE else _fmt_scale(r.enterprise_value) if valid else 'N/D'),
-            'Equity Value':_fmt_scale(r.equity_value) if valid else 'N/D',
+            'Enterprise Value':('No aplica' if r.flow_type is FlowType.FCFE else _fmt_scale(r.enterprise_value) if _finite(r.enterprise_value) else 'N/D'),
+            'Equity Value':_fmt_scale(r.equity_value) if _finite(r.equity_value) else 'N/D',
             'Valor Intrínseco':f'{r.intrinsic_value:,.2f}' if valid else 'N/D',
             'Margen Seg. (%)':f'{r.margin_of_safety_pct:+.1f}%' if valid and _finite(r.margin_of_safety_pct) else 'N/D',
             'Upside (%)':f'{r.upside_pct:+.1f}%' if valid and _finite(r.upside_pct) else 'N/D',

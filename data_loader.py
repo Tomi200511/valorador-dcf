@@ -57,6 +57,7 @@ class CompanyFundamentals:
     sec_period: DcfPeriod | None = None
     market_shares_date: str | None = None
     market_shares_filed: str | None = None
+    market_shares_url: str | None = None
     annual_average_shares_fy: str | None = None
     rf_observation_date: date | None = None
     reference_price_date: date | None = None
@@ -138,7 +139,6 @@ def fetch_company_fundamentals(ticker: str, *, as_of: date | None = None) -> Com
     annual=result.annual[-1] if result.annual else None
     dilution=annual.diluted.value if annual and annual.diluted and annual.diluted.value>0 else np.nan
     interest=abs(annual.interest.value) if annual and annual.interest else np.nan
-    if not np.isfinite(dilution): warnings.append('N/D: acciones diluidas medias del último ejercicio. Introduce un valor antes de valorar.')
     tax_rates=[a.tax.value/a.pretax.value for a in result.annual if a.tax and a.pretax and a.pretax.value>0 and 0<=a.tax.value/a.pretax.value<=0.5]
     tax=float(np.mean(tax_rates[-4:])) if tax_rates else .21
     if not tax_rates: warnings.append('N/D: tasa impositiva efectiva compatible; se propone 21 % como supuesto editable.')
@@ -169,6 +169,7 @@ def fetch_company_fundamentals(ticker: str, *, as_of: date | None = None) -> Com
                                shares.value if shares else None, f'https://www.sec.gov/edgar/browse/?CIK={result.cik}',warnings,
                                sec_period=context, market_shares_date=shares.end if shares else None,
                                market_shares_filed=shares.filing.filed if shares else None,
+                               market_shares_url=shares.filing.url if shares else None,
                                annual_average_shares_fy=annual.period if annual else None, rf_observation_date=rf_on)
 
 
