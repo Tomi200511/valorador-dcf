@@ -9,10 +9,13 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from market_quotes import _isolated, _widget
+from mesa_comparables import render_comparables
+from mesa_scenario import render_scenario
+from mesa_watchlist import render_watchlist, watch_button
 from mesa_sec_native import ANNUAL_DOCS, SEC, annual_series, company, finite, issuer_directory, rate, statement_index, statement_table
 
-_ROUTES = ('Empresa','Mercados','Herramientas de análisis')
-_SECTIONS = ('Resumen','Modelo de negocio','Evolución financiera','Estados SEC','Calidad del negocio','Comparables','Riesgos','Contexto reciente','Documentos')
+_ROUTES = ('Empresa','Mercados','Seguimiento','Herramientas de análisis')
+_SECTIONS = ('Resumen','Modelo de negocio','Evolución financiera','Estados SEC','Calidad del negocio','Comparables','Riesgos','Contexto reciente','Documentos','Escenarios e informe')
 _QUICK = ('RACE','AAPL','MSFT','NVDA','GOOGL','AMZN')
 _MKT = {'Nasdaq':'NASDAQ','NYSE':'NYSE','NYSE American':'AMEX'}
 _BLUE = '#2955a1'
@@ -271,26 +274,6 @@ def _summary(issuer,profile):
     _doc_list(profile,4)
 
 
-def _comparables(profile,issuer, directory):
-    st.subheader('Comparables')
-    st.caption('Comparación manual de márgenes del último ejercicio de cada empresa. Verifica fechas y actividad antes de interpretar diferencias.')
-    selected=st.selectbox('Elegir segunda empresa', [x for x in directory if x!=issuer['ticker']], index=None,format_func=lambda x:x+' · '+directory[x]['title'],key='mn_peer')
-    if not selected:
-        return
-    try:
-        peer=company(directory[selected]['cik']); rows=[]
-        if profile.get('sic')!=peer.get('sic'):
-            st.info('La clasificación de actividad de la SEC es distinta. No es una comparación dentro del mismo sector.')
-        for x in (profile,peer):
-            r=next(iter(_series(x)),{})
-            if r.get('end'):
-                rows.append(dict(Empresa=x['name'],Cierre=r['end'],Bruto=r.get('gross_margin'),Operativo=r.get('operating_margin'),Neto=r.get('net_margin'),FCL=r.get('fcf_margin')))
-        if rows:
-            st.dataframe(rows,width='stretch',hide_index=True,column_config={key:st.column_config.NumberColumn(key,format='%.1f %%') for key in ('Bruto','Operativo','Neto','FCL')})
-    except ValueError:
-        st.warning('No se pudo consultar el segundo emisor en EDGAR.')
-
-
 def _linked_sections(section,profile):
     st.subheader(section)
     f=profile['annual'][0] if profile['annual'] else None
@@ -317,13 +300,13 @@ def _rail(route, issuer=None, section=None):
         st.html('<div class="mn-rail-title"><small>VALORADOR DCF</small><strong>Mesa de análisis</strong></div>')
         if issuer:
             st.caption(str(issuer['ticker'])+' · Ficha de empresa')
-            quick=(('Resumen','dashboard'),('Evolución financiera','show_chart'),('Estados SEC','table_chart'),('Documentos','description'))
+            quick=(('Resumen','dashboard'),('Evolución financiera','show_chart'),('Estados SEC','table_chart'),('Documentos','description'),('Escenarios e informe','functions'))
             for page,icon in quick:
                 st.button(page,key='mn_rail_'+icon,icon=f':material/{icon}:',width='stretch',type='primary' if section==page else 'tertiary',on_click=move,args=('Empresa',page))
         else:
             st.caption('Investiga empresas y consulta los mercados.')
         st.divider()
-        for area,icon in (('Empresa','search'),('Mercados','public'),('Herramientas de análisis','tune')):
+        for area,icon in (('Empresa','search'),('Mercados','public'),('Seguimiento','bookmark'),('Herramientas de análisis','tune')):
             st.button(area,key='mn_rail_'+icon,icon=f':material/{icon}:',width='stretch',type='primary' if route==area else 'tertiary',on_click=move,args=(area,))
 
 
@@ -339,9 +322,12 @@ def render_native_mesa(legacy, market_tools, report_tools):
                 st.caption('Conserva los gráficos y fuentes del panel de mercados, y la consulta de cotizaciones con clave propia.')
                 market_tools()
                 legacy(market='indices')
+            elif route=='Seguimiento':
+                render_watchlist({i['ticker']:i for i in issuer_directory()})
             else:
                 st.subheader('Escenarios, comparables e informes')
-                st.caption('Las herramientas completas se conservan durante la transición a la Mesa nativa.')
+                st.caption('Para el simulador y el informe nativos, selecciona una empresa en su ficha. La versión anterior conserva las demás herramientas mientras se comprueba su migración.')
+                st.button('Ir a Escenarios e informe',key='mn_open_scenario',on_click=lambda:st.session_state.update(mn_route='Empresa',mn_company_page='Escenarios e informe'))
                 report_tools()
                 legacy(ticker=st.session_state.get('mn_active_ticker'))
             return
@@ -372,10 +358,13 @@ def render_native_mesa(legacy, market_tools, report_tools):
         _company_header(issuer,profile)
         section=st.segmented_control('Secciones de empresa',_SECTIONS,default='Resumen',required=True,key='mn_company_page',label_visibility='collapsed') or 'Resumen'
         _rail(route,issuer,section)
-        if section=='Resumen':_summary(issuer,profile)
+        if section=='Resumen':
+            watch_button(issuer)
+            _summary(issuer,profile)
         elif section=='Estados SEC':_states(profile)
         elif section=='Evolución financiera':_financial(profile)
-        elif section=='Comparables':_comparables(profile,issuer,directory)
+        elif section=='Escenarios e informe':render_scenario(profile,issuer,_series)
+        elif section=='Comparables':render_comparables(profile,issuer,directory,_series)
         elif section in ('Contexto reciente','Documentos'):
             st.subheader('Publicaciones recientes de la SEC' if section=='Contexto reciente' else 'Documentos y estados originales')
             if section=='Documentos':

@@ -123,12 +123,14 @@ def filing_rows(cols, ident, allowed=DOCS):
     if not all(isinstance(cols.get(k), list) for k in names):
         return []
     result = []
-    for form, acc, end, filed, doc in zip(*(cols[k] for k in names)):
+    for i, (form, acc, end, filed, doc) in enumerate(zip(*(cols[k] for k in names))):
         if (form not in allowed or not ACCESSION.fullmatch(str(acc)) or not DOC.fullmatch(str(doc)) or '..' in str(doc)
                 or not sec_date(filed) or (form in ANNUAL_DOCS and not sec_date(end)) or (sec_date(end) and end > filed)):
             continue
         root = f'{SEC}/Archives/edgar/data/{int(cik(ident))}/{acc.replace("-", "")}/'
-        result.append(dict(form=form, accession=acc, end=end, filed=filed, url=root + doc, root=root))
+        items = cols.get('items')
+        detail = items[i] if isinstance(items, list) and i < len(items) and isinstance(items[i], str) else ''
+        result.append(dict(form=form, accession=acc, end=end, filed=filed, url=root + doc, root=root, items=detail))
     return result
 
 
@@ -163,9 +165,10 @@ def company(ident):
                 break
     addresses = d.get('addresses',{})
     address = addresses.get('business',{}) if isinstance(addresses,dict) else {}
-    return dict(cik=ident, name=d.get('name'), sic=d.get('sicDescription'),
+    return dict(cik=ident, name=d.get('name'), sic=d.get('sicDescription'), sic_code=str(d.get('sic') or ''),
                 location=', '.join(str(address.get(k)) for k in ('city','stateOrCountryDescription') if address.get(k)),
                 tickers=d.get('tickers',[]), exchanges=d.get('exchanges',[]),
+                recent=[f for f in recent if f['form'] in ANNUAL_DOCS or f['form'].startswith('10-Q') or f['form']=='8-K' and '2.02' in f['items'].replace(' ', '').split(',')][:22],
                 annual=annual[:11], documents=sorted(recent+old,key=lambda x:x['filed'],reverse=True)[:24])
 
 
@@ -176,14 +179,18 @@ _MATCH = {
 }
 
 
-def report_options(raw: bytes):
+def _summary_xml(raw: bytes):
     if re.search(br'<!\s*(?:DOCTYPE|ENTITY)', raw, re.I):
         raise ValueError('XML SEC incompatible.')
     root = ET.fromstring(raw)
     if root.tag != 'FilingSummary':
         raise ValueError('Índice EDGAR no reconocido.')
+    return root.findall('./MyReports/Report')
+
+
+def report_options(raw: bytes):
     reports = []
-    for row in root.findall('./MyReports/Report'):
+    for row in _summary_xml(raw):
         title = (row.findtext('ShortName') or '').strip()
         name = (row.findtext('HtmlFileName') or '').strip()
         if ((row.findtext('MenuCategory') or '').strip() != 'Statements' or not REPORT.fullmatch(name) or not title
@@ -205,6 +212,24 @@ def report_options(raw: bytes):
 @st.cache_data(show_spinner=False, ttl=6*3600, max_entries=256)
 def statement_index(root):
     return _download(root+'FilingSummary.xml',report_options,limit=1_000_000)
+
+
+_DETAIL = re.compile(r'disaggregated (?:net )?(?:sales|revenue)|summary of net revenues|information by reportable segment|net revenues by geographic|net sales for countries|borrowings by nature and maturity|schedule of borrowings|future principal payments for term debt', re.I)
+
+
+def detail_options(raw):
+    result = []
+    for row in _summary_xml(raw):
+        title = (row.findtext('ShortName') or '').strip()
+        name = (row.findtext('HtmlFileName') or '').strip()
+        if row.findtext('MenuCategory') == 'Details' and REPORT.fullmatch(name) and len(title)<=250 and _DETAIL.search(title):
+            result.append((title,name))
+    return result[:12]
+
+
+@st.cache_data(show_spinner=False, ttl=6*3600, max_entries=128)
+def detail_index(root):
+    return _download(root+'FilingSummary.xml',detail_options,limit=1_000_000)
 
 
 class _RenderedStatement(HTMLParser):
@@ -301,7 +326,7 @@ _TAGS = {
     'net': ('ProfitLoss',),
     'parent_net': ('NetIncomeLoss','ProfitLossAttributableToOwnersOfParent'),
     'operating_cash': ('NetCashProvidedByUsedInOperatingActivities','CashFlowsFromUsedInOperatingActivities'),
-    'capex': ('PaymentsToAcquirePropertyPlantAndEquipment','PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities'),
+    'capex': ('PaymentsToAcquirePropertyPlantAndEquipment','PaymentsToAcquireProductiveAssets','PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities'),
     'depreciation': ('DepreciationDepletionAndAmortization','DepreciationAndAmortisationExpense','AdjustmentsForDepreciationAndAmortisationExpense'),
     'cash': ('CashAndCashEquivalentsAtCarryingValue','CashAndCashEquivalents'),
     'assets': ('Assets',),
@@ -413,8 +438,13 @@ def rate(years, metric, periods):
 
 
 @st.cache_data(show_spinner=False, ttl=6*3600, max_entries=96)
-def annual_series(ident, filings):
+def company_facts(ident):
     ident = cik(ident)
     raw = _download(f'{DATA}/api/xbrl/companyfacts/CIK{ident}.json',
                     lambda blob: _as_json(blob, lambda x: cik(x.get('cik'))==ident and isinstance(x.get('facts'),dict)))
-    return financial_series(raw['facts'], filings)
+    return raw['facts']
+
+
+@st.cache_data(show_spinner=False, ttl=6*3600, max_entries=96)
+def annual_series(ident, filings):
+    return financial_series(company_facts(ident), filings)

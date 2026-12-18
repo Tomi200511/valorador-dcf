@@ -1,0 +1,14 @@
+:host{display:block;color:var(--st-text-color,#142942);font:inherit}
+.scenario-root{padding:0;line-height:1.45}.small,small{color:var(--st-text-color,#455c75);opacity:.82;font-size:.89rem}
+h3,h4{margin:.9rem 0 .45rem}p{margin:.4rem 0 .7rem}button,input,select{font:inherit;color:inherit}
+.buttons{display:flex;flex-wrap:wrap;gap:.5rem;margin:.55rem 0 .85rem}
+button{border:1px solid var(--st-border-color,#cdd9e6);border-radius:.55rem;background:var(--st-background-color,#fff);padding:.46rem .75rem;cursor:pointer;min-height:42px;text-align:left}
+button:hover,button:focus-visible{border-color:#4685c8}button[aria-pressed=true]{background:#234c83;color:#fff;border-color:#234c83}
+label{display:flex;flex-direction:column;gap:.26rem;font-weight:600;max-width:100%;font-size:.95rem;margin-bottom:.7rem}
+label small{font-weight:400}label input,label select{max-width:100%;box-sizing:border-box;border:1px solid var(--st-border-color,#b7c8d9);border-radius:.5rem;background:var(--st-secondary-background-color,#f1f5fa);padding:.44rem .65rem;min-height:42px}
+.fields,.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:.75rem}.stat{padding:.75rem .9rem;border:1px solid var(--st-border-color,#d9e4f0);border-radius:.75rem;min-width:0}.stat span,.stat strong{display:block}.stat strong{font-size:clamp(1.05rem,2.3vw,1.65rem);overflow-wrap:anywhere}
+.chart{margin:.9rem 0;padding:.65rem .8rem;border:1px solid var(--st-border-color,#d9e4f0);border-radius:.75rem;overflow-x:auto}.chart svg{display:block;width:100%;min-width:420px;background:#fff;border-radius:4px}.chart figcaption{font-weight:650;margin-bottom:.4rem}
+.table-wrap{overflow-x:auto;max-width:100%;margin:.5rem 0 .9rem;border:1px solid var(--st-border-color,#d9e4f0);border-radius:.55rem}.table-wrap table{width:100%;border-collapse:collapse}
+th,td{padding:.42rem .64rem;border-bottom:1px solid var(--st-border-color,#d9e4f0);text-align:left}thead,tbody th{background:var(--st-secondary-background-color,#f0f5fb)}td{white-space:nowrap}
+.warning{color:#863000;background:#fff4db;border:1px solid #eac679;border-radius:.5rem;padding:.6rem .8rem}details{border:1px solid var(--st-border-color,#d9e4f0);border-radius:.65rem;padding:.65rem 1rem}summary{cursor:pointer}
+@media(max-width:520px){.stat{padding:.6rem}.chart{padding:.45rem}.buttons button{flex:1 1 auto}.table-wrap table{font-size:.86rem}}
