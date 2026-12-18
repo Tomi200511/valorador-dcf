@@ -48,6 +48,10 @@ El motor DCF no rellena automáticamente el precio ni reutiliza un índice de pa
 - **Cobertura SEC**: empresas con cuentas consolidadas US-GAAP compatibles, en USD; el extractor no presupone cifras para bancos, IFRS, sociedades con varias clases ni partidas sin etiquetas. Los supuestos de caja, deuda o acciones diluidas se pueden aportar si faltan.
 - **Manejo de errores**: si faltan datos, un ticker tiene FCF negativo o `WACC <= g`, la interfaz muestra avisos claros y permite ajustar manualmente los parámetros desde la barra lateral.
 
+## Inicio: mercados y noticias
+
+La portada abre por defecto. Reúne gráficos de tres meses de cinco referencias bursátiles, titulares de mercado y una selección fija de seis acciones con sus movimientos. Los widgets oficiales de TradingView se cargan directamente en el navegador, con atribución. El S&P 500 y el Dow Jones se muestran como referencias CFD, no como índice al contado; Nasdaq 100 y Nikkei 225 son cierres diarios vía FRED. Las cotizaciones pueden llevar retraso. Ni los precios ni los titulares se extraen, guardan o pasan al DCF. Desde las pestañas superiores puedes abrir la Mesa de análisis o el Valorador DCF.
+
 ## Mesa de análisis
 
 La pestaña «Mesa de análisis» ofrece búsqueda de empresas, cuentas oficiales, simulación por escenarios, comparables e informes. Es independiente del motor DCF: las dos pestañas no comparten supuestos ni resultados. El informe manual no envía solicitudes a asistentes externos. La síntesis IA opcional viene apagada. Las listas y escenarios se guardan en el navegador cuando su configuración lo permite; no se sincronizan entre dispositivos. Algunas consultas de datos públicos pasan por relés externos y pueden fallar temporalmente. Las noticias de mercado se consultan en TradingView en otra pestaña. En el panel opcional «Cotizaciones y gráficos» puedes ver el widget oficial o consultar privadamente con tu clave; la aplicación no extrae ni copia datos del widget. Los comparables basados en cuentas SEC siguen disponibles; los múltiplos automáticos de mercado no están incluidos.

@@ -24,6 +24,7 @@ from data_loader import (
     fetch_company_fundamentals,
     fetch_market_data,
 )
+from mercado_inicio import render_market_home
 from mesa_view import render_mesa
 from visitor_prices import attach_visitor_prices
 
@@ -311,14 +312,17 @@ def _render_support_sidebar() -> None:
     # st.components.v1.html("<!-- HTML/JS del proveedor -->", height=120, scrolling=False)
 
 
-st.title("Valorador DCF y Mesa de análisis")
-st.caption("Estimación modular de Ke y WACC mediante **CAPM**, **APT Macroeconómico (FRED)** y **Fama-French 5 Factores**.")
-
-dcf_page, mesa_page = st.tabs(
-    ["Valorador DCF", "Mesa de análisis"], key="seccion_principal", on_change="rerun"
+home_page, dcf_page, mesa_page = st.tabs(
+    ["Inicio", "Valorador DCF", "Mesa de análisis"], key="seccion_principal", on_change="rerun"
 )
 
-with st.container():
+
+def _render_tool_title() -> None:
+    st.title("Valorador DCF y Mesa de análisis")
+    st.caption("Estimación modular de Ke y WACC mediante **CAPM**, **APT Macroeconómico (FRED)** y **Fama-French 5 Factores**.")
+
+
+def _render_legal() -> None:
     st.divider()
     st.markdown("**Aviso legal**")
     st.caption(
@@ -331,15 +335,25 @@ with st.container():
         "Si alguna fuente tarda o limita la consulta, reintenta o pulsa «Actualizar datos de las fuentes»."
     )
 
+if home_page.open:
+    with home_page:
+        render_market_home()
+        _render_legal()
+    st.stop()
+
 if mesa_page.open:
     with mesa_page:
+        _render_tool_title()
         render_mesa()
+        _render_legal()
     with st.sidebar:
         st.caption("Consulta cuentas, escenarios y comparables en la Mesa. Los parámetros del DCF están en su propia pestaña.")
         _render_support_sidebar()
     st.stop()
 
 with dcf_page:
+    _render_tool_title()
+    _render_legal()
     with st.sidebar:
         st.header("1. Selección de Activo")
         ticker_input = st.text_input("Ticker bursátil", value="AAPL").strip().upper()
