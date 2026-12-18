@@ -10,6 +10,7 @@ import streamlit as st
 from groq_byok_view import enabled, markup
 
 from mesa_ai_evidence import build_packet
+from mesa_ai_external import MISSING, PILOT, pilot_records
 from mesa_groq_public import generate, PublicUnavailable, streamlit_settings
 from mesa_ai_filing_sections import parse_filing_sections
 from mesa_sec_native import _download,annual_series,company_facts
@@ -22,6 +23,24 @@ def _public_excerpts(cik,filing):
     return _download(filing['url'],lambda raw:parse_filing_sections(raw,url=filing['url'],cik=cik,accession=filing['accession'],form=filing['form']),
                      limit=8_000_000,allow_primary_document=True)
 
+
+
+def render_external_context(profile):
+    cik=int(profile['cik'])
+    if cik not in PILOT:return
+    cut=datetime.now(ZoneInfo('America/New_York')).date()
+    records=list(pilot_records(cik,cut))
+    st.subheader('Noticias y análisis con fuente')
+    st.caption('Piloto de referencias revisadas para Apple y Ferrari; no es un canal de noticias en tiempo real. Distingue datos publicados, guía de la dirección y análisis de terceros.')
+    for _,category,period,text,refs in records:
+        st.markdown('**'+category+'**')
+        st.caption(period)
+        st.write(text)
+        for ref in refs.values():
+            st.link_button(ref['label']+' · '+ref['published'],ref['url'],icon=':material/open_in_new:')
+    if not records:
+        st.info('No hay fuentes externas verificadas dentro de la ventana del piloto al corte de la ficha.')
+    st.caption(MISSING)
 
 
 def render_desk_ai(profile, mode, *, series=None, cutoff:date|None=None):

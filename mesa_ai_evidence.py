@@ -6,6 +6,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import re
 
 from mesa_ai_curated import SOURCES,verified
+from mesa_ai_external import HOSTS, MISSING, PILOT, pilot_records
 from mesa_ai_filing_sections import ANCHOR,FILING_URL,FilingExcerpt
 from mesa_sec_native import finite,rate,sec_date
 
@@ -159,6 +160,12 @@ def build_packet(profile, rows=(), raw_facts=None, excerpts=None, *, cutoff:date
         elif reported:title='El emisor registró un 8-K de resultados y situación financiera (Item 2.02).'
         else:title='Se publicó un documento SEC de tipo '+str(flag)[:10]+'. No se infiere el contenido.'
         events.append(add_claim('recent_'+str(i),title,'Registro SEC',links=[source(f)],period=f['filed']))
+    external=[]
+    for key,category,period,text,refs in pilot_records(cik,cutoff):
+        sources.update({sid:{k:v for k,v in rec.items() if k!='origin'} for sid,rec in refs.items()})
+        external.append(add_claim('external_'+key,text,category,period=period,links=refs))
+    if cik in PILOT:
+        external.append(add_claim('external_consensus_nd',MISSING,'N/D'))
     latest=list(dict.fromkeys(([cur['recent'],cur['why']] if 'recent' in cur and 'why' in cur else []) + (events[:1] or [nda['noticia']])))
     financials=[k for k in ['movement','resultados_1','balance_1','caja_1'] if k in claims] or [nda['finanzas']]
     biz=([cur['business']] if 'business' in cur else [])+quote_ids['business']; risks=([cur['risk']] if 'risk' in cur else [])+quote_ids['risk']
@@ -173,7 +180,7 @@ def build_packet(profile, rows=(), raw_facts=None, excerpts=None, *, cutoff:date
        'business':{'business':group('Modelo de negocio',*(['registered'] if 'registered' in claims else []),segments,*(biz[:1] or []),peer,optional=biz[1:])},
        'financial':{'financial':group('Evolución financiera',*financials,'rule_cash')},
        'risk':{'risk':group('Riesgos',*(risks[:1] or [nda['riesgo']]),'rule_risk',optional=risks[1:])},
-       'recent':{'recent':group('Contexto reciente',*latest,'rule_recent',optional=events[1:]+financials[:1])},
+       'recent':{'recent':group('Contexto reciente',*latest,*external,'rule_recent',optional=events[1:]+financials[:1])},
        'definitions':{'cash':group('Caja y resultado','rule_cash','rule_cash_quality'),'value':group('Valoración','rule_gordon','rule_flows'),'roic':group('Retorno sobre capital',nda['roic'])},
        'report':{
           'resumen':group('1. Resumen en 60 segundos',*(financials[:1]+latest),'rule_sustain',block=0),
@@ -182,7 +189,7 @@ def build_packet(profile, rows=(), raw_facts=None, excerpts=None, *, cutoff:date
           'industria':group('4. Industria y competencia',peer,optional=existing(['registered']),block=1),
           'ventaja':group('5. Ventajas y límites','rule_sustain',optional=biz[:2],block=1),
           'riesgos':group('6. Riesgos y señales a vigilar',*(risks[:1] or [nda['riesgo']]),'rule_risk',optional=risks[1:],block=2),
-          'contexto':group('7. Contexto reciente',*latest,'rule_recent',optional=events[1:],block=2),
+          'contexto':group('7. Contexto reciente',*latest,*external,'rule_recent',optional=events[1:],block=2),
           'resultados':group('8. Resultados por ejercicio',*hist('resultados'),block=3),
           'balance':group('9. Balance por ejercicio',*hist('balance'),block=3),
           'caja':group('10. Caja por ejercicio',*hist('caja'),'rule_cash',block=3),
@@ -202,5 +209,7 @@ def build_packet(profile, rows=(), raw_facts=None, excerpts=None, *, cutoff:date
     selection=grounding[mode]; needed={item for section in selection.values() for item in section['allowed']}
     selected_claims={k:v for k,v in claims.items() if k in needed}
     used={sid for x in selected_claims.values() for sid in x['source']}
-    return {'issuer':name,'cutoff':cutoff.isoformat(),'sourceHosts':['www.sec.gov','www.apple.com','www.ferrari.com','news.samsung.com'],'sources':{k:v for k,v in sources.items() if k in used},
+    allowed_hosts={'www.sec.gov','www.apple.com','www.ferrari.com','news.samsung.com'}
+    if external and mode in {'recent','report'}:allowed_hosts.update(HOSTS)
+    return {'issuer':name,'cutoff':cutoff.isoformat(),'sourceHosts':sorted(allowed_hosts),'sources':{k:v for k,v in sources.items() if k in used},
             'claims':selected_claims,'modes':{mode:selection}}
