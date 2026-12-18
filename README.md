@@ -132,3 +132,11 @@ Valores sintéticos en unidades monetarias y acciones (tasas en decimales). No p
 Los números tienen tolerancias absolutas y relativas en los tests. No son precios o valoraciones de ningún emisor.
 
 Ejecuta `python -m pytest test_dcf_engine.py -q` en el entorno de pruebas con `pytest` instalado. Los resultados inválidos usan códigos tipados y valores nulos en `valuation_snapshot`; la sensibilidad conserva celdas N/D sin convertirlas en cero.
+
+### Fecha de corte y CFO − CapEx en el DCF
+
+El DCF filtra hechos SEC por fecha de publicación (día de Nueva York). Los flujos descriptivos y el balance se anclan a un mismo cierre. El TTM de un 10-Q se calcula como FY + YTD fiscal actual − YTD fiscal comparable del año anterior, con mismas etiquetas, unidad y duraciones comparables. Si falta un dato decisivo, se muestra el último FY coherente o N/D, sin anualizar trimestres. Consulta las partidas y documentos en «Periodo contable y procedencia SEC». CFO − CapEx no se asigna como FCFF ni FCFE.
+
+Al aportar un precio, indica una fecha no posterior al corte. El precio no es necesario para estimar un valor intrínseco con tasa manual. Las tasas automáticas conservan su flujo para el corte actual; en fechas pasadas no usan factores publicados posteriormente. El modo manual sigue disponible. Ferrari se prueba sobre su 20-F y no habilita automáticamente el DCF para emisores IFRS.
+
+`python -m pytest test_dcf_sec_period.py -q` comprueba las instantáneas SEC reducidas de Apple y Ferrari, las fechas, el TTM, su política de ausencias y el CAGR. `test_dcf_sec_period_fixtures.json` conserva enlaces a API SEC para reproducir el origen.

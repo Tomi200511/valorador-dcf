@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
@@ -17,6 +18,7 @@ import pandas as pd
 from pandas_datareader import data as pdr
 from sec_client import edgar_company
 from sec_fundamentals import extract
+from dcf_sec_period import DcfPeriod, historical_cagr, select_dcf_period
 
 # Series macroeconómicas de FRED para el modelo APT
 FRED_MACRO_SERIES = {
@@ -52,6 +54,12 @@ class CompanyFundamentals:
     market_shares: Optional[float] = None
     sec_source: Optional[str] = None
     warnings: List[str] = field(default_factory=list)
+    sec_period: DcfPeriod | None = None
+    market_shares_date: str | None = None
+    market_shares_filed: str | None = None
+    annual_average_shares_fy: str | None = None
+    rf_observation_date: date | None = None
+    reference_price_date: date | None = None
 
 
 @dataclass
@@ -87,53 +95,106 @@ def _to_monthly_period_index(obj: pd.Series | pd.DataFrame) -> pd.Series | pd.Da
     return out
 
 
-def fetch_risk_free_rate() -> Tuple[float, str, Optional[str]]:
-    """Último GS10 publicado; conserva el fallback original en caso de fallo."""
+def sec_today() -> date:
+    return datetime.now(ZoneInfo('America/New_York')).date()
+
+
+def fetch_risk_free_rate(*, as_of: date) -> tuple[float, str, Optional[str], date | None]:
+    """Current public release only. Historical values need a certified vintage."""
+    if as_of < sec_today():
+        return .0425,'Supuesto editable (sin vintage FRED)', 'Corte histórico: no se usa un dato FRED actual para reconstruir Rf.',None
     try:
-        gs10=pdr.DataReader('GS10','fred',start=datetime.now()-timedelta(days=120))
-        values=pd.to_numeric(gs10.iloc[:,0],errors='coerce').dropna()
+        gs10=pdr.DataReader('GS10','fred',start=datetime.now()-timedelta(days=120),end=pd.Timestamp(as_of))
+        values=pd.to_numeric(gs10.iloc[:,0],errors='coerce').dropna().sort_index()
+        values=values[[pd.Timestamp(x).date()<=as_of for x in values.index]]
         if len(values) and 0.0 < float(values.iloc[-1])/100 < 0.20:
-            return float(values.iloc[-1])/100, 'Reserva Federal vía FRED (GS10)', None
+            observed=pd.Timestamp(values.index[-1]).date()
+            return float(values.iloc[-1])/100, 'Reserva Federal vía FRED (GS10)', None, observed
     except Exception:
         pass
-    return 0.0425,'Fallback manual (4.25%)','No se pudo obtener GS10 en FRED; se usa el supuesto del 4,25 %.'
+    return .0425,'Supuesto editable (4,25 %)','No se pudo obtener GS10 en FRED; se usa el supuesto del 4,25 %.',None
 
 
-def fetch_company_fundamentals(ticker: str) -> CompanyFundamentals:
+def fetch_company_fundamentals(ticker: str, *, as_of: date | None = None) -> CompanyFundamentals:
     ticker=ticker.strip().upper()
+    as_of=as_of or sec_today()
+    if as_of>sec_today(): raise ValueError('La fecha de corte no puede estar en el futuro.')
     facts,sub=edgar_company(ticker)
-    result=extract(facts,sub,ticker)
-    warnings=list(result.warnings)
-    warnings.append('SEC: balance y acciones de la última presentación compatible; FCF e impuestos de ejercicios anuales. Comprueba fechas y etiquetas en los documentos originales.')
-    rf_rate,rf_source,rf_warn=fetch_risk_free_rate()
-    if rf_warn:warnings.append(rf_warn)
-    cash=result.cash.value if result.cash and result.cash.value>=0 else np.nan
-    debt=result.debt.value if result.debt and result.debt.value>=0 else np.nan
+    result=extract(facts,sub,ticker,as_of=as_of)
+    context=select_dcf_period(facts,sub,ticker,as_of=as_of)
+    warnings=[w for w in result.warnings if not w.startswith(('N/D: la SEC no devolvió caja','N/D: la SEC no devolvió deuda'))]
+    if context.code=='TTM_COMPARABLE_UNAVAILABLE':
+        warnings.append('No hay YTD actual y anterior comparables para el cierre más reciente; se muestra el último FY coherente, no una estimación anualizada.')
+    elif context.code=='TTM_BALANCE_UNAVAILABLE':
+        warnings.append('El posible TTM no se usa: falta caja o deuda del mismo cierre. Se muestra el último FY coherente.')
+    elif context.code=='FY_UNAVAILABLE':
+        warnings.append('N/D: no hay flujo operativo y CapEx anuales comparables con documentación disponible a la fecha de corte.')
+    rf_rate,rf_source,rf_warn,rf_on=fetch_risk_free_rate(as_of=as_of)
+    if rf_warn: warnings.append(rf_warn)
+    cash=context.cash.value if context.cash else np.nan
+    debt=context.debt.value if context.debt else np.nan
+    if context.cash is None: warnings.append('N/D: caja del cierre contable seleccionado. Se puede introducir un supuesto manual fechado.')
+    if context.debt is None: warnings.append('N/D: deuda del cierre contable seleccionado. Se puede introducir un supuesto manual fechado.')
     annual=result.annual[-1] if result.annual else None
     dilution=annual.diluted.value if annual and annual.diluted and annual.diluted.value>0 else np.nan
     interest=abs(annual.interest.value) if annual and annual.interest else np.nan
-    if not np.isfinite(dilution): warnings.append('N/D: acciones diluidas del último ejercicio. Introduce un valor antes de valorar.')
+    if not np.isfinite(dilution): warnings.append('N/D: acciones diluidas medias del último ejercicio. Introduce un valor antes de valorar.')
     tax_rates=[a.tax.value/a.pretax.value for a in result.annual if a.tax and a.pretax and a.pretax.value>0 and 0<=a.tax.value/a.pretax.value<=0.5]
-    tax=float(np.mean(tax_rates[-4:])) if tax_rates else 0.21
-    if not tax_rates:warnings.append('N/D: tasa impositiva efectiva compatible; se propone 21 % como supuesto editable.')
+    tax=float(np.mean(tax_rates[-4:])) if tax_rates else .21
+    if not tax_rates: warnings.append('N/D: tasa impositiva efectiva compatible; se propone 21 % como supuesto editable.')
     if debt==0: kd=0.0
-    elif np.isfinite(debt) and debt>0 and np.isfinite(interest) and 0.005<=interest/debt<=0.25: kd=interest/debt
+    elif (context.selected and annual and context.selected.end==annual.period and np.isfinite(debt) and debt>0
+          and np.isfinite(interest) and .005<=interest/debt<=.25):
+        kd=interest/debt
     else:
-        kd=rf_rate+0.015
-        warnings.append('Coste histórico de deuda no disponible o fuera de rango: se propone Rf + 150 pb, editable.')
-    records=[{'Year':a.period,'OCF':a.operating_cash.value,'CapEx':abs(a.capex.value),'FCF':a.operating_cash.value-abs(a.capex.value)} for a in result.annual if a.operating_cash and a.capex]
+        kd=rf_rate+.015
+        warnings.append('Coste histórico de deuda no disponible, no comparable por fecha o fuera de rango: se propone Rf + 150 pb, editable.')
+    records=[]; points=[]
+    for a in result.annual:
+        o,c=a.operating_cash,a.capex
+        if not o or not c or o.start!=c.start or c.value<0: continue
+        entry={'Year':a.period,'OCF':o.value,'CapEx':c.value,'FCF':o.value-c.value}
+        records.append(entry)
+        points.append((o.start,a.period,(o.basis,c.basis),result.currency,entry['FCF']))
     historical=pd.DataFrame(records,columns=['Year','OCF','CapEx','FCF'])
-    latest=records[-1] if records and annual and records[-1]['Year']==annual.period else None
-    fcf_base=float(latest['FCF']) if latest else np.nan
-    cagr=None
-    if latest and len(records)>1 and records[0]['FCF']>0 and fcf_base>0:
-        cagr=float((fcf_base/records[0]['FCF'])**(1/(len(records)-1))-1)
-    if latest is None: warnings.append('N/D: no hay flujo operativo y CapEx compatibles en el último anual; no se reutiliza un ejercicio anterior.')
-    elif fcf_base<=0:warnings.append('El FCF anual es cero o negativo; revisa los supuestos del DCF.')
+    cagr=historical_cagr(points) if annual and points and points[-1][1]==annual.period else None
+    if cagr is None and len(records)>1:
+        warnings.append('N/D: CAGR histórico sin extremos positivos o sin periodos fiscales consecutivos y comparables.')
+    selected=context.selected
+    fcf_base=selected.descriptive_cfo_less_capex if selected else np.nan
+    if selected and fcf_base<=0: warnings.append('El CFO − CapEx descriptivo es cero o negativo; no se usa como flujo automático.')
+    shares=result.market_shares
     return CompanyFundamentals(ticker,result.name,'USD','N/D',result.industry,0.0,np.nan,dilution,debt,cash,tax,
                                interest,kd,rf_rate,rf_source,historical,cagr,fcf_base,
-                               result.market_shares.value if result.market_shares else None,
-                               f'https://www.sec.gov/edgar/browse/?CIK={result.cik}',warnings)
+                               shares.value if shares else None, f'https://www.sec.gov/edgar/browse/?CIK={result.cik}',warnings,
+                               sec_period=context, market_shares_date=shares.end if shares else None,
+                               market_shares_filed=shares.filing.filed if shares else None,
+                               annual_average_shares_fy=annual.period if annual else None, rf_observation_date=rf_on)
+
+
+@dataclass(frozen=True)
+class ReferencePrice:
+    price: float | None
+    price_date: date | None
+    market_cap: float | None
+    cap_source: str | None
+    issue: str | None = None
+
+
+def align_reference_price(price, price_date, *, as_of:date, shares=None, shares_date=None, shares_filed=None,
+                          manual_cap=None)->ReferencePrice:
+    """An optional comparison is independent of a valid intrinsic estimate."""
+    valid_price=price is not None and np.isfinite(price) and price>0 and isinstance(price_date,date) and price_date<=as_of
+    issue=None if price is None or valid_price else 'PRICE_DATE_INVALID'
+    if manual_cap is not None and np.isfinite(manual_cap) and manual_cap>0:
+        return ReferencePrice(float(price) if valid_price else None,price_date if valid_price else None,float(manual_cap),'manual_at_cutoff',issue)
+    cap=None
+    if (valid_price and shares is not None and np.isfinite(shares) and shares>0 and shares_date and shares_filed
+            and shares_date<=shares_filed<=price_date.isoformat()):
+        candidate=float(price)*float(shares)
+        if np.isfinite(candidate): cap=candidate
+    return ReferencePrice(float(price) if valid_price else None,price_date if valid_price else None,cap,
+                          'manual_price_times_last_sec_basic' if cap is not None else None,issue)
 
 
 def fetch_market_data(

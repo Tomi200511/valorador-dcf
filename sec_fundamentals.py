@@ -25,6 +25,7 @@ class Metric:
     basis: str
     start: str | None
     filing: Filing
+    end: str | None = None
 
 @dataclass(frozen=True)
 class Annual:
@@ -57,14 +58,15 @@ def _iso(value: Any) -> str | None:
         return None
 
 
-def _recent(submissions: dict) -> list[Filing]:
+def _recent(submissions: dict, *, forms: set[str] | None = None) -> list[Filing]:
     import re
     cik = int(submissions['cik'])
     recent = submissions.get('filings',{}).get('recent',{})
     rows=[]
+    forms = _ALLOWED_FORMS if forms is None else forms
     cols=('accessionNumber','form','reportDate','filingDate','primaryDocument')
     for a,f,e,fd,doc in zip(*(recent.get(k,[]) for k in cols),strict=True):
-        if (f not in _ALLOWED_FORMS or not _iso(e) or not _iso(fd) or e>fd or
+        if (f not in forms or not _iso(e) or not _iso(fd) or e>fd or
             not re.fullmatch(r'\d{10}-\d{2}-\d{6}',a) or
             not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*\.html?',doc) or '..' in doc):
             continue
@@ -78,7 +80,7 @@ def _points(facts: dict, tag: str, unit: str, filing: Filing, *, taxonomy: str='
     options=facts.get(taxonomy,{}).get(tag,{}).get('units',{}).get(unit,[])
     found=set()
     for x in options:
-        if x.get('accn')!=filing.accession:
+        if x.get('accn')!=filing.accession or (x.get('filed') is not None and x.get('filed')!=filing.filed):
             continue
         end,start=x.get('end'),x.get('start')
         if not _iso(end): continue
@@ -101,41 +103,16 @@ def _one(facts:dict,tags:tuple[str,...],filing:Filing,*,unit='USD',is_duration=F
         values=_points(facts,tag,unit,filing,taxonomy=taxonomy,is_duration=is_duration,cover=cover)
         if start is not None: values=[v for v in values if v[1]==start]
         if values and cover: values=[v for v in values if v[2]==values[0][2]]
-        if len(values)==1: return Metric(values[0][0],tag,values[0][1],filing)
+        if len(values)==1: return Metric(values[0][0],tag,values[0][1],filing,values[0][2])
     return None
 
 
 def _combine(metrics:tuple[Metric,...], filing:Filing, fact:str) -> Metric:
-    return Metric(sum(m.value for m in metrics),fact,None,filing)
+    return Metric(sum(m.value for m in metrics),fact,None,filing,filing.period)
 
 
-def extract(sec_facts:dict,submissions:dict,ticker:str) -> Company:
-    cik=int(submissions['cik'])
-    if (int(sec_facts['cik'])!=cik or ticker.upper() not in {s.upper() for s in submissions.get('tickers',[])}):
-        raise ValueError('CIK o ticker no coincide en EDGAR.')
-    if str(submissions.get('sic',''))[:2] in {'60','61','62','63','64','65','67'}:
-        raise ValueError('El DCF empresarial no cubre este sector financiero o inmobiliario con el mapeo actual.')
-    facts=sec_facts.get('facts',{})
-    filings=_recent(submissions)
-    if not facts.get('us-gaap') or not filings:
-        raise ValueError('No hay cuentas consolidadas US-GAAP compatibles en SEC para este emisor.')
-    by_period={}
-    for item in filings:
-        if item.form not in {'10-K','10-K/A'}:continue
-        ocf=_one(facts,('NetCashProvidedByUsedInOperatingActivities','NetCashProvidedByUsedInOperatingActivitiesContinuingOperations'),item,is_duration=True)
-        capex=_one(facts,('PaymentsToAcquirePropertyPlantAndEquipment','PaymentsToAcquireProductiveAssets'),item,is_duration=True,start=ocf.start if ocf else None)
-        interest=_one(facts,('InterestExpenseDebt','InterestExpense','InterestAndDebtExpense'),item,is_duration=True,start=ocf.start if ocf else None)
-        pretax=_one(facts,('IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest','IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments'),item,is_duration=True,start=ocf.start if ocf else None)
-        tax=_one(facts,('IncomeTaxExpenseBenefit',),item,is_duration=True,start=pretax.start if pretax else None)
-        diluted=_one(facts,('WeightedAverageNumberOfDilutedSharesOutstanding',),item,unit='shares',is_duration=True,start=ocf.start if ocf else None)
-        # Amendments may not reproduce the accounts. An incomplete later amendment
-        # does not displace an earlier complete statement for the same fiscal close.
-        a=Annual(item.period,ocf,capex,interest,tax,pretax,diluted)
-        if item.period not in by_period or (ocf and capex and not (by_period[item.period].operating_cash and by_period[item.period].capex)):
-            by_period[item.period]=a
-    annual=tuple(sorted(by_period.values(),key=lambda a:a.period)[-5:])
-    warnings=[]
-    balance=filings[0]
+def _balance(facts:dict,balance:Filing) -> tuple[Metric | None,Metric | None]:
+    """Existing provisional cash/debt calculation, for one explicit reporting period."""
     # Use cash+ST investments only if as-filed or separately classified current.
     cash=_one(facts,('CashCashEquivalentsAndShortTermInvestments',),balance)
     if cash is None:
@@ -157,6 +134,37 @@ def extract(sec_facts:dict,submissions:dict,ticker:str) -> Company:
         if short: debt=_combine((debt,short),balance,f'{debt.basis} + {short.basis}')
     elif debt and debt.basis=='LongTermDebt' and short:
         debt=_combine((debt,short),balance,f'{debt.basis} + {short.basis}')
+    return cash,debt
+
+
+def extract(sec_facts:dict,submissions:dict,ticker:str,*,as_of:date|None=None) -> Company:
+    cik=int(submissions['cik'])
+    if (int(sec_facts['cik'])!=cik or ticker.upper() not in {s.upper() for s in submissions.get('tickers',[])}):
+        raise ValueError('CIK o ticker no coincide en EDGAR.')
+    if str(submissions.get('sic',''))[:2] in {'60','61','62','63','64','65','67'}:
+        raise ValueError('El DCF empresarial no cubre este sector financiero o inmobiliario con el mapeo actual.')
+    facts=sec_facts.get('facts',{})
+    filings=[f for f in _recent(submissions) if as_of is None or f.filed<=as_of.isoformat()]
+    if not facts.get('us-gaap') or not filings:
+        raise ValueError('No hay cuentas consolidadas US-GAAP compatibles en SEC para este emisor.')
+    by_period={}
+    for item in filings:
+        if item.form not in {'10-K','10-K/A'}:continue
+        ocf=_one(facts,('NetCashProvidedByUsedInOperatingActivities','NetCashProvidedByUsedInOperatingActivitiesContinuingOperations'),item,is_duration=True)
+        capex=_one(facts,('PaymentsToAcquirePropertyPlantAndEquipment','PaymentsToAcquireProductiveAssets'),item,is_duration=True,start=ocf.start if ocf else None)
+        interest=_one(facts,('InterestExpenseDebt','InterestExpense','InterestAndDebtExpense'),item,is_duration=True,start=ocf.start if ocf else None)
+        pretax=_one(facts,('IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest','IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments'),item,is_duration=True,start=ocf.start if ocf else None)
+        tax=_one(facts,('IncomeTaxExpenseBenefit',),item,is_duration=True,start=pretax.start if pretax else None)
+        diluted=_one(facts,('WeightedAverageNumberOfDilutedSharesOutstanding',),item,unit='shares',is_duration=True,start=ocf.start if ocf else None)
+        # Amendments may not reproduce the accounts. An incomplete later amendment
+        # does not displace an earlier complete statement for the same fiscal close.
+        a=Annual(item.period,ocf,capex,interest,tax,pretax,diluted)
+        if item.period not in by_period or (ocf and capex and not (by_period[item.period].operating_cash and by_period[item.period].capex)):
+            by_period[item.period]=a
+    annual=tuple(sorted(by_period.values(),key=lambda a:a.period)[-5:])
+    warnings=[]
+    balance=filings[0]
+    cash,debt=_balance(facts,balance)
     if not cash: warnings.append('N/D: la SEC no devolvió caja consolidada compatible para el último cierre.')
     if not debt: warnings.append('N/D: la SEC no devolvió deuda consolidada compatible para el último cierre.')
     market_shares=_one(facts,('EntityCommonStockSharesOutstanding',),balance,unit='shares',taxonomy='dei',cover=True)

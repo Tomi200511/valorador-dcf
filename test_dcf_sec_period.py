@@ -1,0 +1,95 @@
+"""Frozen, reduced CompanyFacts and submissions snapshots from two public SEC filers."""
+from copy import deepcopy
+from datetime import date
+import json
+from pathlib import Path
+import pytest
+from dcf_sec_period import select_dcf_period, historical_cagr
+
+DATA=json.loads((Path(__file__).parent/'test_dcf_sec_period_fixtures.json').read_text())
+
+def pick(ticker,as_of,custom=None):
+    x=custom or DATA[ticker]
+    return select_dcf_period(x['facts'],x['subs'],ticker,as_of=date.fromisoformat(as_of))
+
+
+def test_aapl_fy_and_balance_at_same_close():
+    ctx=pick('AAPL','2026-12-18')
+    assert ctx.code=='FY_ALIGNED' and ctx.selected.mode=='FY'
+    assert ctx.selected.end==ctx.cash.end==ctx.debt.end=='2026-09-26'
+    assert ctx.selected.descriptive_cfo_less_capex==136_056_000_000
+    assert ctx.closing_filing.filed=='2026-11-03'
+
+
+def test_aapl_comparable_ytds_match_inside_10q_and_no_lookahead():
+    before=pick('AAPL','2026-07-30'); after=pick('AAPL','2026-07-31')
+    assert before.selected.end=='2026-03-28' and after.selected.end=='2026-06-27'
+    assert before.cash.end==before.debt.end==before.selected.end
+    assert after.code=='TTM_ALIGNED' and after.ttm.mode=='TTM'
+    assert after.ttm.cfo==111_482_000_000+116_996_000_000-81_754_000_000
+    assert after.ttm.capex==12_715_000_000+6_799_000_000-9_473_000_000
+    assert after.ttm.descriptive_cfo_less_capex==136_683_000_000
+    assert after.cash.end==after.debt.end==after.ttm.end
+    assert max(x.filing.filed for x in before.ttm.cfo_refs+before.ttm.capex_refs)<='2026-07-30'
+    assert [r.end for r in after.ttm.cfo_refs]==['2025-09-27','2026-06-27','2025-06-28']
+    assert after.ttm.cfo_refs[-1].filing.accession==after.closing_filing.accession
+
+
+def test_aapl_rejects_mixed_and_ambiguous_contexts():
+    data=deepcopy(DATA['AAPL']); refs=data['facts']['facts']['us-gaap']['PaymentsToAcquirePropertyPlantAndEquipment']['units']['USD'];
+    target=next(x for x in refs if x.get('accn')=='0000320193-26-000020' and x.get('end')=='2025-06-28')
+    refs.append(dict(target,val=target['val']+1))
+    result=pick('AAPL','2026-07-31',data)
+    assert result.code=='TTM_COMPARABLE_UNAVAILABLE' and result.ttm is None
+    assert result.selected.mode=='FY' and result.selected.end==result.cash.end==result.debt.end=='2025-09-27'
+
+
+def test_missing_ttm_balance_keeps_fy_coherent():
+    data=deepcopy(DATA['AAPL']); tags=data['facts']['facts']['us-gaap'];
+    for k in ('CashCashEquivalentsAndShortTermInvestments','CashAndCashEquivalentsAtCarryingValue'):
+        if k in tags: tags[k]['units']['USD']=[x for x in tags[k]['units']['USD'] if x.get('end')!='2026-06-27']
+    result=pick('AAPL','2026-07-31',data)
+    assert result.code=='TTM_BALANCE_UNAVAILABLE' and result.ttm is None
+    assert result.selected.end==result.closing_filing.period==result.cash.end=='2025-09-27'
+
+
+def test_ferrari_20f_ifrs_as_observed_without_6k_inference():
+    ctx=pick('RACE','2026-12-18')
+    assert ctx.code=='FY_ALIGNED' and ctx.ttm is None and ctx.closing_filing.form=='20-F'
+    assert ctx.selected.end==ctx.cash.end==ctx.debt.end=='2025-12-31'
+    assert ctx.selected.currency=='EUR' and ctx.selected.descriptive_cfo_less_capex==1_864_096_000
+    assert ctx.cash.taxonomy==ctx.selected.cfo_refs[0].taxonomy=='ifrs-full'
+
+
+def test_historical_cagr_52_53_fiscal_weeks_and_no_gaps_or_mixed_labels():
+    tags=('CFO','CapEx')
+    rows=[('2022-09-25','2023-09-30',tags,'USD',100),('2023-10-01','2024-09-28',tags,'USD',110),
+          ('2024-09-29','2025-09-27',tags,'USD',121)]
+    assert historical_cagr(rows)==pytest.approx(.10)
+    assert historical_cagr(rows[::2]) is None
+    for changed in [(('CFO','different CapEx'),'USD',110),(tags,'EUR',110),(tags,'USD',-100)]:
+        assert historical_cagr([rows[0],(*rows[1][:2],*changed),rows[2]]) is None
+
+
+def test_price_and_shares_availability_are_independent_from_valuation():
+    from data_loader import align_reference_price
+    cut=date(2026,12,18)
+    build=lambda price,px,**kw: align_reference_price(price,px,as_of=cut,shares=100,shares_date='2026-10-23',shares_filed='2026-11-03',**kw)
+    assert build(12,None).price is None and build(12,None).issue=='PRICE_DATE_INVALID'
+    assert build(12,date(2026,12,19)).price is None
+    assert build(12,date(2026,10,24)).price==12 and build(12,date(2026,10,24)).market_cap is None
+    assert build(12,date(2026,11,3)).market_cap==1200
+    assert build(None,None,manual_cap=1500).cap_source=='manual_at_cutoff'
+
+
+def test_loader_uses_same_close_and_keeps_historic_flow_descriptive(monkeypatch):
+    import data_loader
+    x=DATA['AAPL']; monkeypatch.setattr(data_loader,'edgar_company',lambda ticker:(x['facts'],x['subs']))
+    def no_live_fred(*args,**kwargs): raise AssertionError('Historical date must not query current FRED.')
+    monkeypatch.setattr(data_loader.pdr,'DataReader',no_live_fred)
+    d=data_loader.fetch_company_fundamentals('AAPL',as_of=date(2026,7,31))
+    assert d.sec_period.selected.end==d.sec_period.cash.end==d.sec_period.debt.end=='2026-06-27'
+    assert d.total_debt==d.sec_period.debt.value and d.cash_and_equivalents==d.sec_period.cash.value
+    assert d.fcf_base==136_683_000_000 and d.historical_fcf['Year'].max()=='2025-09-27'
+    assert d.annual_average_shares_fy=='2025-09-27' and d.rf_observation_date is None
+    assert d.cost_of_debt_est==pytest.approx(d.rf_rate+.015)  # Do not divide annual interest by Jun balance.
