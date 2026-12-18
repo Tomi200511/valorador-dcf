@@ -10,6 +10,9 @@ import streamlit as st
 
 from market_quotes import _isolated, _widget
 from mesa_comparables import render_comparables
+from mesa_ai_evidence import PANEL_MODES
+from mesa_ai_view import render_desk_ai
+from finance_ai_help import render_finance_help
 from mesa_scenario import render_scenario
 from mesa_watchlist import render_watchlist, watch_button
 from mesa_sec_native import ANNUAL_DOCS, SEC, annual_series, company, finite, issuer_directory, rate, statement_index, statement_table
@@ -372,3 +375,5 @@ def render_native_mesa(legacy, market_tools, report_tools):
                 st.link_button('Abrir expediente completo en la SEC',f'{SEC}/edgar/browse/?CIK={int(profile["cik"])}')
             _doc_list(profile,5 if section=='Contexto reciente' else 20)
         else: _linked_sections(section,profile)
+        if section in PANEL_MODES: render_desk_ai(profile,PANEL_MODES[section])
+        if section in {'Evolución financiera','Comparables'}: render_finance_help('desk','mesa_ratios')

@@ -49,10 +49,11 @@ def sec_date(value) -> date | None:
         return None
 
 
-def _download(url, parser, *, limit=20_000_000):
+def _download(url, parser, *, limit=20_000_000, allow_primary_document=False):
     global _last
     # A caller cannot supply a provider, private URL, free-form path, or redirect.
-    if not _SEC_PATH.fullmatch(url):
+    primary_document=allow_primary_document and bool(re.fullmatch(r'https://www\.sec\.gov/Archives/edgar/data/[1-9]\d{0,9}/\d{18}/[a-zA-Z0-9][a-zA-Z0-9_.-]{0,198}\.html?',url)) and '..' not in url
+    if not _SEC_PATH.fullmatch(url) and not primary_document:
         raise ValueError('Solo se admiten documentos públicos EDGAR compatibles.')
     contact = os.environ.get('SEC_CONTACT_EMAIL', '').strip()
     if not contact:
@@ -62,8 +63,9 @@ def _download(url, parser, *, limit=20_000_000):
             pass
     targets = [(url, 'Valorador DCF ' + contact)] if CONTACT.fullmatch(contact) else []
     # Same public transport used in the existing Mesa if direct SEC access is unavailable.
-    targets.extend([('https://proxy.cors.dev/' + url, 'Valorador-DCF'),
-                    ('https://api.allorigins.win/raw?url=' + quote(url, safe=''), 'Valorador-DCF')])
+    if not primary_document:
+        targets.extend([('https://proxy.cors.dev/' + url, 'Valorador-DCF'),
+                        ('https://api.allorigins.win/raw?url=' + quote(url, safe=''), 'Valorador-DCF')])
     status = None
     for target, agent in targets:
         try:

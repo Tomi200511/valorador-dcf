@@ -29,6 +29,7 @@ from data_loader import (
 from mercado_inicio import render_market_home
 from mesa_view import render_mesa
 from visitor_prices import attach_visitor_prices
+from finance_ai_help import render_finance_help
 
 from dcf_engine import (
     DCFError,
@@ -690,6 +691,8 @@ with dcf_page:
                              flow_type=flow_type, explicit_flows=explicit_flows)
         dcf_results.append(result)
 
+    render_finance_help('inputs','dcf_inputs')
+
     # Encabezado con perfil del activo
     st.subheader(f"{company.name} ({company.ticker}) — {company.industry}")
     if company.sec_source:
@@ -886,6 +889,7 @@ with dcf_page:
     # TAB 2: Modelos de Tasa de Descuento
     # ---------------------------------------------------------------------------
     with tab_models:
+        render_finance_help('models','dcf_models')
         avail_regs = [r for r in (reg_capm, reg_apt, reg_ff5) if r.available]
         if avail_regs:
             c_w1, c_w2 = st.columns([1.4, 1.0])
@@ -967,6 +971,7 @@ with dcf_page:
     # TAB 3: Sensibilidad y Datos Históricos
     # ---------------------------------------------------------------------------
     with tab_sens:
+        render_finance_help('outputs','dcf_outputs')
         valid_dcfs_s = [r for r in dcf_results if r.valid]
         if valid_dcfs_s:
             st.markdown(f"#### Matriz de sensibilidad: {flow_type.rate_label} frente a g")
