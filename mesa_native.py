@@ -1,0 +1,385 @@
+"""Native Streamlit company desk. Market embeds never receive app data or feed valuation."""
+from __future__ import annotations
+
+from html import escape
+from pathlib import Path
+
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+from market_quotes import _isolated, _widget
+from mesa_sec_native import ANNUAL_DOCS, SEC, annual_series, company, finite, issuer_directory, rate, statement_index, statement_table
+
+_ROUTES = ('Empresa','Mercados','Herramientas de análisis')
+_SECTIONS = ('Resumen','Modelo de negocio','Evolución financiera','Estados SEC','Calidad del negocio','Comparables','Riesgos','Contexto reciente','Documentos')
+_QUICK = ('RACE','AAPL','MSFT','NVDA','GOOGL','AMZN')
+_MKT = {'Nasdaq':'NASDAQ','NYSE':'NYSE','NYSE American':'AMEX'}
+_BLUE = '#2955a1'
+_INK = '#142942'
+_GREEN = '#078353'
+_GOLD = '#a26405'
+_PURPLE = '#6351a6'
+_FMT = lambda n,d=1: f'{n:,.{d}f}'.replace(',','\0').replace('.',',').replace('\0','.')
+
+
+def _header():
+    st.html(Path(__file__).with_name('mesa_native.css'))
+    st.html('<div class="mn-top"><span class="mn-monogram" aria-hidden="true">M.</span><div>'
+            '<p class="mn-label">INVESTIGACIÓN DE EMPRESAS</p><h1>Mesa de análisis</h1>'
+            '<p>Explora el negocio, los resultados y las publicaciones de cada empresa.</p></div><span class="mn-pill">SEC EDGAR · Cuentas oficiales</span></div>')
+
+
+def _issuer_select():
+    rows = issuer_directory()
+    by_ticker = {x['ticker']:x for x in rows}
+    choices = sorted(rows,key=lambda x:(x['ticker'] not in _QUICK,_QUICK.index(x['ticker']) if x['ticker'] in _QUICK else x['ticker']))
+    label = {r['ticker']: r['ticker']+' · '+r['title'] for r in choices}
+    if 'mn_selected' not in st.session_state and st.session_state.get('mn_active_ticker') in by_ticker:
+        st.session_state['mn_selected']=st.session_state['mn_active_ticker']
+    with st.container(key='mn_search'):
+        left,right = st.columns([4,1],vertical_alignment='bottom')
+        with left:
+            st.selectbox('Buscar empresa por nombre o ticker', list(label), index=None, key='mn_selected', format_func=label.get,
+                         placeholder='Ej.: Ferrari, Apple, MSFT…')
+        with right:
+            st.caption('Empresas con ticker en el directorio SEC')
+    return by_ticker.get(st.session_state.get('mn_selected')), by_ticker
+
+
+def _company_header(issuer, profile):
+    ticker=issuer['ticker']
+    title=(profile or {}).get('name') or issuer['title']
+    filings=(profile or {}).get('annual',[])
+    recent = f'Cierre anual · {filings[0]["end"]}' if filings else 'Cuentas publicadas · SEC EDGAR'
+    info = ' · '.join(str(x) for x in (ticker, issuer['exchange'], (profile or {}).get('sic')) if x)
+    s=escape
+    st.html(f'<div class="mn-company"><span class="mn-badge" aria-hidden="true">{s(ticker[:5])}</span>'
+            f'<div><p class="mn-label">FICHA DE EMPRESA</p><h2>{s(title)}</h2><p>{s(info)}</p></div>'
+            f'<span class="mn-cutoff">{s(recent)}</span></div>')
+
+
+def _filing_link(label, filing):
+    st.link_button(label, filing['url'], icon=':material/open_in_new:')
+
+
+def _safe_cell(text):
+    return '<br>'.join(escape(piece) for piece in text.split('\n'))
+
+
+def _literal_html(title, rows):
+    body=[]
+    for row in rows:
+        cells=[]
+        for i,(text,kind,col,span) in enumerate(row):
+            kind = 'th' if kind=='th' or i==0 else 'td'
+            scope = (' scope="row"' if i==0 else ' scope="col"') if kind=='th' else ''
+            cells.append(f'<{kind}{scope} colspan="{int(col)}" rowspan="{int(span)}">{_safe_cell(text)}</{kind}>')
+        body.append('<tr>'+''.join(cells)+'</tr>')
+    return ('<div class="mn-table-wrap" tabindex="0" role="region" aria-label="'+escape(title,quote=True)+'">'
+            '<table class="mn-literal"><caption>'+escape(title)+'</caption><tbody>'+''.join(body)+'</tbody></table></div>')
+
+
+def _states(profile):
+    st.subheader('Estados financieros publicados')
+    st.caption('Las tablas reproducen rótulos, importes, signos, unidades y columnas del informe de EDGAR. Los informes y sus encabezados pueden estar en inglés.')
+    annual = profile['annual'][:10]
+    if not annual:
+        st.info('La SEC no devolvió un informe anual 10-K, 20-F o 40-F para este emisor. Consulta el expediente oficial.')
+        st.link_button('Abrir expediente SEC',f'{SEC}/edgar/browse/?CIK={int(profile["cik"])}');return
+    amended = {x['end']:x for x in profile['documents'] if x['form'].endswith('/A') and x['form'] in ANNUAL_DOCS}
+    c1,c2 = st.columns([1,2])
+    by_date={x['end']:x for x in annual}
+    with c1:
+        end = st.selectbox('Cierre fiscal',list(by_date),format_func=lambda e:e+' · '+by_date[e]['form'],key='mn_year_'+profile['cik'])
+    with c2:
+        kind=st.radio('Estado financiero',('Resultados','Balance','Flujos de caja'),horizontal=True,key='mn_statement')
+    f=by_date[end]
+    source_a,source_b=st.columns([1,1])
+    with source_a:
+        _filing_link('Informe anual completo · '+f['form'],f)
+    with source_b:
+        if end in amended:
+            _filing_link('Enmienda publicada · '+amended[end]['form'],amended[end])
+    try:
+        with st.spinner('Abriendo el índice del informe SEC…'):
+            reports=statement_index(f['root'])[kind]
+        if not reports:
+            st.info('El visor no encontró esa tabla en el índice de EDGAR. El informe anual enlazado arriba contiene los estados publicados; no se ha sustituido ninguna cifra.'); return
+        if len(reports)>1:
+            match={name:file for name,file in reports}
+            title=st.selectbox('Tabla publicada por la empresa',list(match),key='mn_filing_choice_'+profile['cik']+end+kind)
+            sheet=match[title]
+        else:
+            title,sheet=reports[0]
+        with st.spinner('Leyendo la tabla original de la SEC…'):
+            table=statement_table(f['root'],sheet)
+        st.html(_literal_html(title,table))
+        st.link_button('Abrir esta misma tabla en EDGAR',f['root']+sheet,icon=':material/open_in_new:')
+    except ValueError:
+        st.warning('La tabla de EDGAR no respondió o no tiene un formato que pueda reproducir. Usa el informe anual completo enlazado arriba. Las cifras no se han reconstruido.')
+
+
+def _describe(profile):
+    if profile.get('sic'):
+        st.markdown('**Actividad registrada en la SEC**')
+        st.write(profile['sic'])
+    if profile.get('location'):
+        st.markdown('**Dirección empresarial registrada**')
+        st.write(profile['location'])
+    st.markdown('**Identificador SEC (CIK)**')
+    st.write(str(int(profile['cik'])))
+
+
+def _quote(issuer):
+    ex=_MKT.get(issuer['exchange'])
+    if not ex:
+        st.info('Sin bolsa estadounidense identificada: no se muestra la cotización de un ticker ambiguo.');return
+    st.iframe(_isolated(_widget(ex,issuer['ticker']),'Cotización oficial de TradingView',allow_popups=True),height=339,alt='Cotización oficial de TradingView')
+    st.caption('TradingView · Puede llevar retraso. El widget no alimenta el DCF ni las cuentas de la SEC.')
+
+
+def _doc_list(profile,limit=12):
+    if not profile['documents']:
+        st.info('No hay documentos recientes en este expediente SEC.');return
+    for item in profile['documents'][:limit]:
+        a,b=st.columns([1.3,1])
+        with a:
+            _filing_link(item['form']+' · '+item['filed'],item)
+        with b:
+            st.caption(('Cierre '+item['end']) if item.get('end') else 'Presentación SEC')
+
+
+def _series(profile):
+    if not profile['annual']:
+        return []
+    try:
+        with st.spinner('Buscando cifras anuales comparables en EDGAR…'):
+            return annual_series(profile['cik'],profile['annual'])
+    except ValueError:
+        return []
+
+
+def _figure(years, keys, *, margin=False, bars=False, height=250):
+    fig=go.Figure()
+    for i,(key,label,color) in enumerate(keys):
+        x, y, notes = [], [], []
+        old = None
+        for row in reversed(years):
+            v=row.get(key)
+            basis=(row.get('basis',{}).get(key),row.get('currency'),row.get('taxonomy'))
+            if old is not None and old != basis and not bars:
+                # No connecting line through a change in currency, definition, or a missing filing/fact.
+                x.append(row['end']); y.append(None); notes.append('')
+            x.append(row['end']); y.append(v if margin else v/1e6 if finite(v) else None); notes.append(row.get('currency') or '')
+            old = basis
+        if not any(finite(v) for v in y):
+            continue
+        hover='%{x}<br>%{y:.2f} %<extra></extra>' if margin else '%{x}<br>%{y:,.1f} M %{customdata}<extra></extra>'
+        common=dict(x=x,y=y,name=label,customdata=notes,hovertemplate=hover)
+        if bars:
+            fig.add_bar(**common,marker_color=color)
+        else:
+            fig.add_scatter(**common,line={'color':color,'width':2.4},mode='lines+markers',marker={'size':6},connectgaps=False)
+    if not fig.data:
+        return None
+    currencies={r['currency'] for r in years if r.get('currency')}
+    if len(currencies)>1 and not margin:
+        return None
+    units='%' if margin else 'M '+next(iter(currencies),'')
+    fig.update_layout(height=height,margin=dict(l=8,r=12,t=13,b=15),plot_bgcolor='#ffffff',paper_bgcolor='rgba(0,0,0,0)',
+                      font=dict(color=_INK,size=12),legend=dict(orientation='h',y=-.25),showlegend=len(fig.data)>1,
+                      separators=',.',xaxis=dict(type='category',tickangle=-35 if len(years)>6 else 0),
+                      yaxis=dict(title=units,gridcolor='#e7edf4',zerolinecolor='#c3cfdc'))
+    return fig
+
+
+def _sparkline(years, key):
+    latest=years[0]
+    series=[]
+    for point in reversed(years[:6]):
+        v=point.get(key)
+        compatible=(point.get('currency')==latest.get('currency') and point.get('basis',{}).get(key)==latest.get('basis',{}).get(key))
+        series.append(v if compatible and finite(v) else None)
+    if len(series)<2 or any(v is None for v in series):
+        return ''
+    lo,hi=min(series),max(series)
+    coords=' '.join(f'{8+i*106/(len(series)-1):.1f},{26-(v-lo)/(hi-lo or 1)*20:.1f}' for i,v in enumerate(series))
+    clr='#0a7855' if series[-1]>=series[0] else '#b14442'
+    return (f'<div class="mn-spark" aria-hidden="true"><svg viewBox="0 0 122 32" focusable="false">'
+            f'<path d="M 8 26 H 114" stroke="#d9e4ee" fill="none"/><polyline points="{coords}" fill="none" stroke="{clr}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg></div>')
+
+
+def _cards(years, items, *, cagr=False):
+    if not years:
+        return
+    current=years[0]
+    columns=st.columns(len(items))
+    for col,(key,label) in zip(columns,items):
+        with col, st.container(border=True):
+            v=current.get(key)
+            if not finite(v):
+                st.metric(label,'Sin serie');continue
+            delta=rate(years,key,10 if cagr else 1) if not key.endswith('_margin') else None
+            text=_FMT(v)+' %' if key.endswith('_margin') else _FMT(v/1e6)+' M '+current['currency']
+            st.metric(label,text,delta=(_FMT(delta)+' % '+('CAGR 10 a' if cagr else 'interanual')) if delta is not None else None)
+            if not cagr and (spark:=_sparkline(years,key)):
+                st.html(spark)
+
+
+def _financial(profile):
+    st.subheader('Evolución financiera')
+    st.caption('Ejercicios cerrados · hasta 10 observaciones · en moneda de la publicación, sin conversión')
+    series=_series(profile)
+    if not series or not any(r.get('basis') for r in series):
+        st.info('No hay una serie comparable de Company Facts para este emisor. Consulta el estado literal en «Estados SEC».');return
+    _cards(series,(('revenue','Ingresos'),('ebitda','EBITDA calculado'),('net','Beneficio neto'),('fcf','Flujo de caja libre')),cagr=True)
+    specs=[('Ingresos',[('revenue','Ingresos',_BLUE)],False,True),
+           ('EBITDA y beneficio',[('ebitda','EBITDA calculado',_BLUE),('net','Beneficio neto',_GREEN)],False,True),
+           ('Márgenes',[('gross_margin','Bruto',_GREEN),('operating_margin','Operativo',_BLUE),('ebitda_margin','EBITDA',_PURPLE),('net_margin','Neto',_GOLD)],True,False),
+           ('Caja y reinversión',[('operating_cash','Flujo operativo',_BLUE),('fcf','Flujo libre',_GREEN),('capex','Compras de inmovilizado',_GOLD)],False,True),
+           ('Deuda y efectivo',[('debt','Deuda total etiquetada',_BLUE),('cash','Efectivo',_GREEN)],False,False)]
+    for start in range(0,len(specs),2):
+        for col,(label,metrics,margin,bars) in zip(st.columns(2),specs[start:start+2]):
+            with col,st.container(border=True):
+                st.markdown('**'+label+'**')
+                fig=_figure(series[:10],metrics,margin=margin,bars=bars)
+                if fig:
+                    st.plotly_chart(fig,config={'displayModeBar':False},key='mn_'+label)
+                else:
+                    st.caption('No hay una serie homogénea de Company Facts para este gráfico. Consulta los estados literales.')
+    with st.expander('Ver cifras comparables y definiciones'):
+        selected=(('revenue','Ingresos'),('gross','Beneficio bruto'),('operating','Resultado operativo'),('ebitda','EBITDA calculado'),('net','Beneficio neto'),('assets','Activos'),('liabilities','Pasivos'),('equity','Patrimonio'),('cash','Efectivo'),('debt','Deuda total etiquetada'),('operating_cash','Flujo operativo'),('capex','Compras de inmovilizado'),('fcf','Flujo libre'))
+        st.dataframe(pd.DataFrame({r['end']+' · '+(r['currency'] or 'moneda s/d'):[_FMT(r[k]/1e6) if finite(r.get(k)) else None for k,_ in selected] for r in series[:10]},index=[label for _,label in selected]),width='stretch')
+        st.caption('Importes en millones. EBITDA calculado = resultado operativo + depreciación/amortización de etiqueta conjunta. FCL = flujo operativo − compras de inmovilizado. Margen neto consolidado o, si falta, atribuible a la dominante. CAGR solo con diez intervalos, misma etiqueta, moneda, taxonomía y cierres consecutivos.')
+
+
+def _summary(issuer,profile):
+    series=_series(profile)
+    if series and any(r.get('basis') for r in series):
+        st.caption('Métricas del último ejercicio publicado en EDGAR, no LTM ni estimaciones.')
+        _cards(series,(('revenue','Ingresos'),('operating','Resultado operativo'),('net','Beneficio neto'),('fcf','Flujo libre')))
+    c1,c2=st.columns([1.62,1],gap='medium')
+    with c1,st.container(border=True):
+        st.markdown('**COTIZACIÓN**');_quote(issuer)
+    with c2,st.container(border=True):
+        st.markdown('**INFORMACIÓN CLAVE**');_describe(profile)
+        if profile['annual']:
+            st.caption('Última cuenta anual seleccionable')
+            _filing_link(profile['annual'][0]['form']+' · '+profile['annual'][0]['end'],profile['annual'][0])
+    st.subheader('Publicaciones SEC recientes')
+    _doc_list(profile,4)
+
+
+def _comparables(profile,issuer, directory):
+    st.subheader('Comparables')
+    st.caption('Comparación manual de márgenes del último ejercicio de cada empresa. Verifica fechas y actividad antes de interpretar diferencias.')
+    selected=st.selectbox('Elegir segunda empresa', [x for x in directory if x!=issuer['ticker']], index=None,format_func=lambda x:x+' · '+directory[x]['title'],key='mn_peer')
+    if not selected:
+        return
+    try:
+        peer=company(directory[selected]['cik']); rows=[]
+        if profile.get('sic')!=peer.get('sic'):
+            st.info('La clasificación de actividad de la SEC es distinta. No es una comparación dentro del mismo sector.')
+        for x in (profile,peer):
+            r=next(iter(_series(x)),{})
+            if r.get('end'):
+                rows.append(dict(Empresa=x['name'],Cierre=r['end'],Bruto=r.get('gross_margin'),Operativo=r.get('operating_margin'),Neto=r.get('net_margin'),FCL=r.get('fcf_margin')))
+        if rows:
+            st.dataframe(rows,width='stretch',hide_index=True,column_config={key:st.column_config.NumberColumn(key,format='%.1f %%') for key in ('Bruto','Operativo','Neto','FCL')})
+    except ValueError:
+        st.warning('No se pudo consultar el segundo emisor en EDGAR.')
+
+
+def _linked_sections(section,profile):
+    st.subheader(section)
+    f=profile['annual'][0] if profile['annual'] else None
+    if section=='Modelo de negocio':
+        _describe(profile)
+        st.write('La descripción completa del negocio, actividades y segmentos está en «Business» (10-K) o «Information on the Company» (20-F).')
+    elif section=='Riesgos':
+        st.write('Consulta «Risk Factors» en el informe anual. Se enlaza al texto del emisor, no a una lista de riesgos inferidos.')
+    elif section=='Calidad del negocio':
+        st.write('Observa rentabilidad y conversión de caja por ejercicio. No se asigna una puntuación automática en esta vista.')
+        series=_series(profile)
+        if series:
+            fig=_figure(series[:10],[('gross_margin','Bruto',_GREEN),('operating_margin','Operativo',_BLUE),('fcf_margin','Flujo libre',_PURPLE)],margin=True)
+            if fig: st.plotly_chart(fig,config={'displayModeBar':False},key='mn_quality')
+    if f:
+        _filing_link('Abrir informe anual en la SEC',f)
+
+
+def _rail(route, issuer=None, section=None):
+    def move(area=None, page=None):
+        if area: st.session_state['mn_route']=area
+        if page: st.session_state['mn_company_page']=page
+    with st.sidebar,st.container(key='mn_rail'):
+        st.html('<div class="mn-rail-title"><small>VALORADOR DCF</small><strong>Mesa de análisis</strong></div>')
+        if issuer:
+            st.caption(str(issuer['ticker'])+' · Ficha de empresa')
+            quick=(('Resumen','dashboard'),('Evolución financiera','show_chart'),('Estados SEC','table_chart'),('Documentos','description'))
+            for page,icon in quick:
+                st.button(page,key='mn_rail_'+icon,icon=f':material/{icon}:',width='stretch',type='primary' if section==page else 'tertiary',on_click=move,args=('Empresa',page))
+        else:
+            st.caption('Investiga empresas y consulta los mercados.')
+        st.divider()
+        for area,icon in (('Empresa','search'),('Mercados','public'),('Herramientas de análisis','tune')):
+            st.button(area,key='mn_rail_'+icon,icon=f':material/{icon}:',width='stretch',type='primary' if route==area else 'tertiary',on_click=move,args=(area,))
+
+
+def render_native_mesa(legacy, market_tools, report_tools):
+    """Render only the active view; keep old full toolset reachable during migration."""
+    with st.container(key='mn_shell'):
+        _header()
+        route=st.segmented_control('Área de la Mesa',_ROUTES,default='Empresa',required=True,key='mn_route',label_visibility='collapsed') or 'Empresa'
+        if route!='Empresa':
+            _rail(route)
+            if route=='Mercados':
+                st.subheader('Mercados y contexto macro')
+                st.caption('Conserva los gráficos y fuentes del panel de mercados, y la consulta de cotizaciones con clave propia.')
+                market_tools()
+                legacy(market='indices')
+            else:
+                st.subheader('Escenarios, comparables e informes')
+                st.caption('Las herramientas completas se conservan durante la transición a la Mesa nativa.')
+                report_tools()
+                legacy(ticker=st.session_state.get('mn_active_ticker'))
+            return
+        issuer,directory=_issuer_select()
+        if not issuer:
+            st.session_state.pop('mn_active_ticker',None)
+            _rail(route)
+            with st.container(key='mn_entry'):
+                st.markdown('### Elige una empresa para empezar')
+                st.markdown('Accede a sus cuentas originales de la SEC, compara ejercicios y consulta su gráfico de cotización.')
+                for col,ticker in zip(st.columns(3),('RACE','AAPL','MSFT')):
+                    with col:
+                        if ticker in directory:
+                            st.button(directory[ticker]['title']+' · '+ticker,width='stretch',
+                                      on_click=lambda t=ticker:st.session_state.update(mn_selected=t),key='mn_quick_'+ticker)
+            return
+        st.session_state['mn_active_ticker']=issuer['ticker']
+        try:
+            with st.spinner('Abriendo expediente de la SEC…'):
+                profile=company(issuer['cik'])
+        except ValueError:
+            _rail(route,issuer)
+            _company_header(issuer,None)
+            st.warning('No se pudo abrir el expediente SEC ahora mismo. El enlace oficial sigue disponible.')
+            st.link_button('Abrir expediente completo en la SEC',f'{SEC}/edgar/browse/?CIK={int(issuer["cik"])}')
+            if st.button('Volver a consultar la SEC'): st.rerun()
+            return
+        _company_header(issuer,profile)
+        section=st.segmented_control('Secciones de empresa',_SECTIONS,default='Resumen',required=True,key='mn_company_page',label_visibility='collapsed') or 'Resumen'
+        _rail(route,issuer,section)
+        if section=='Resumen':_summary(issuer,profile)
+        elif section=='Estados SEC':_states(profile)
+        elif section=='Evolución financiera':_financial(profile)
+        elif section=='Comparables':_comparables(profile,issuer,directory)
+        elif section in ('Contexto reciente','Documentos'):
+            st.subheader('Publicaciones recientes de la SEC' if section=='Contexto reciente' else 'Documentos y estados originales')
+            if section=='Documentos':
+                st.write('Todos los enlaces abren la publicación original. Para leer las tablas dentro de la ficha, abre «Estados SEC».')
+                st.link_button('Abrir expediente completo en la SEC',f'{SEC}/edgar/browse/?CIK={int(profile["cik"])}')
+            _doc_list(profile,5 if section=='Contexto reciente' else 20)
+        else: _linked_sections(section,profile)

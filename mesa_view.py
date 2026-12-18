@@ -8,6 +8,7 @@ import streamlit as st
 from market_quotes import render_market_quotes
 from mesa_report_ai import render_report_ai
 from mesa_mercados import macro_today, public_macro_snapshot, section_widgets
+from mesa_native import render_native_mesa
 
 
 _ASSET = Path(__file__).resolve().parent / "mesa_publica.html"
@@ -98,8 +99,8 @@ _WRAPPER = r'''
 '''
 
 
-def render_mesa() -> None:
-    """Open the independently running public copy only when its tab is active."""
+def _render_legacy_mesa(*, ticker=None, market=None) -> None:
+    """Preserve the complete existing tools while their UI migrates."""
     try:
         html = _ASSET.read_text(encoding="utf-8")
         js = _MARKET_JS.read_text(encoding="utf-8")
@@ -108,13 +109,22 @@ def render_mesa() -> None:
     except OSError:
         st.error("No se pudo abrir la Mesa de análisis. El valorador sigue disponible en su pestaña.")
         return
-    st.caption("La Mesa usa sus propias fuentes y escenarios. No cambia los parámetros del valorador DCF.")
-    render_report_ai()
-    render_market_quotes()
     payload = {'widgets': section_widgets(), 'macro': public_macro_snapshot(macro_today())}
     safe_data = json.dumps(payload, ensure_ascii=True).replace('<', r'\u003c')
     html = html.replace('<!-- MESA_MARKET_BOOTSTRAP -->', '<script>const MESA_MARKET_DATA=' + safe_data + ';\n' + js + '</script>', 1)
     html = html.replace('<!-- MESA_ESTADOS_BOOTSTRAP -->', '<style>' + statements_css + '</style><script>' + statements + '</script>', 1)
+    initial = json.dumps({'ticker': ticker, 'market': market}, ensure_ascii=True).replace('<', r'\u003c')
+    initial_js = """<script>(()=>{const initial=__INITIAL__;
+    if(initial.market){const match=Array.from(document.querySelectorAll('[data-mk]')).find(x=>x.dataset.mk===initial.market);if(match){match.click();return;}}
+    if(initial.ticker && typeof ISSUERS!=='undefined'){const issuer=ISSUERS.find(x=>x.ticker===initial.ticker);const input=document.getElementById('search');if(issuer&&input){input.value=issuer.ticker;search();select(issuer);}}
+    })();</script>""".replace('__INITIAL__', initial, 1)
+    body, sep, tail = html.rpartition('</body></html>')
+    if sep:
+        html = body + initial_js + sep + tail
     asset = json.dumps(html, ensure_ascii=True).replace("<", r"\u003c")
     wrapper = _WRAPPER.replace("__MESA_ASSET__", asset, 1)
     st.iframe(wrapper, height=810, alt="Mesa de análisis de empresas")
+
+
+def render_mesa() -> None:
+    render_native_mesa(_render_legacy_mesa, render_market_quotes, render_report_ai)

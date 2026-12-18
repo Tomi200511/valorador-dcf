@@ -343,11 +343,9 @@ if home_page.open:
 
 if mesa_page.open:
     with mesa_page:
-        _render_tool_title()
         render_mesa()
         _render_legal()
     with st.sidebar:
-        st.caption("Consulta cuentas, escenarios y comparables en la Mesa. Los parámetros del DCF están en su propia pestaña.")
         _render_support_sidebar()
     st.stop()
 
