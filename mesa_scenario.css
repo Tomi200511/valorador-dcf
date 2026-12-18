@@ -12,3 +12,13 @@ label small{font-weight:400}label input,label select{max-width:100%;box-sizing:b
 th,td{padding:.42rem .64rem;border-bottom:1px solid var(--st-border-color,#d9e4f0);text-align:left}thead,tbody th{background:var(--st-secondary-background-color,#f0f5fb)}td{white-space:nowrap}
 .warning{color:#863000;background:#fff4db;border:1px solid #eac679;border-radius:.5rem;padding:.6rem .8rem}details{border:1px solid var(--st-border-color,#d9e4f0);border-radius:.65rem;padding:.65rem 1rem}summary{cursor:pointer}
 @media(max-width:520px){.stat{padding:.6rem}.chart{padding:.45rem}.buttons button{flex:1 1 auto}.table-wrap table{font-size:.86rem}}
+/* Shared terminal treatment for scenario and watchlist. Neither renderer nor state was changed. */
+:host{color:#202b36}.scenario-root{font-variant-numeric:tabular-nums;line-height:1.42}.small,small{color:#526170;opacity:1}
+h3,h4{color:#142a41;letter-spacing:-.02em}.buttons{gap:.38rem;margin:.45rem 0 .75rem}
+button{border-color:#a7b7c6;border-radius:4px;min-height:38px;background:#fff;color:#203c53}
+button:hover,button:focus-visible{border-color:#1f537b}button:focus-visible{outline:2px solid #1f537b;outline-offset:2px}button[aria-pressed=true]{background:#142a41;border-color:#142a41;color:#fff}
+label input,label select{min-height:39px;border:1px solid #a7b7c6;border-radius:4px;background:#fff}
+.chart,.stat,details,.table-wrap{border-color:#d6dee6;border-radius:5px;background:#fff}
+.stat{padding:.65rem .74rem;border-top:2px solid #8ca1b4}.stat span{font-size:.78rem;color:#526170}.stat strong{color:#142a41;letter-spacing:-.018em}
+th,td{border-bottom-color:#dce4eb}thead,tbody th{background:#eef2f6;color:#253f55}.table-wrap{scrollbar-color:#8394a6 #ebf0f4}
+.warning{color:#774613;background:#fff4de;border-color:#e6c690;border-radius:4px}

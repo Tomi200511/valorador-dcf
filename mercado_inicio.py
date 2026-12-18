@@ -31,18 +31,12 @@ _EQUITIES = ('NASDAQ:AAPL', 'NASDAQ:NVDA', 'NASDAQ:TSLA', 'NASDAQ:MSFT', 'NASDAQ
 _BASE = {'width': '100%', 'height': '100%', 'locale': 'es', 'colorTheme': 'light'}
 
 _HERO = '''<style>
-.market-hero{isolation:isolate;position:relative;overflow:hidden;margin:.18rem 0 .2rem;padding:clamp(1.2rem,3.8vw,2.45rem);
-  border-radius:16px;border:1px solid #2b3e56;background:radial-gradient(ellipse at 95% 85%,#203957 0%,#122640 40%,#09192c 78%);
-  color:#f9fbff;font-family:system-ui,sans-serif}
-.market-hero .market-copy{position:relative;max-width:41rem;z-index:1}
-.market-hero .market-label{color:#f4d290;font-size:.74rem;font-weight:750;letter-spacing:.16em;text-transform:uppercase;margin:0 0 .48rem}
-.market-hero h1{font-size:clamp(1.65rem,4.25vw,2.72rem);font-weight:780;line-height:1.14;color:#fff;margin:0 0 .62rem;padding:0;letter-spacing:-.04em}
-.market-hero p{font-size:clamp(.93rem,1.32vw,1.05rem);line-height:1.48;color:#dce8fa;margin:0}
-.market-hero::after{content:'';position:absolute;right:0;inset-block:0;width:43%;pointer-events:none;opacity:.68;
-  background-image:linear-gradient(152deg,transparent 58%,#ddb35f40 58.3%,#e9c073a6 58.6%,transparent 59%),
-  linear-gradient(0deg,#9cb7d014 1px,transparent 1px),linear-gradient(90deg,#9cb7d014 1px,transparent 1px);
-  background-size:auto,48px 48px,48px 48px;mask-image:linear-gradient(90deg,transparent,#000 38%)}
-@media(max-width:700px){.market-hero::after{opacity:.28;width:75%}}
+ .market-hero{position:relative;display:grid;align-items:center;margin:.12rem 0 .26rem;padding:clamp(.82rem,2.4vw,1.42rem) clamp(1rem,3vw,1.85rem);
+  border-radius:5px;border:1px solid #20384e;background:#142a41;color:#f9fbff;font-family:system-ui,sans-serif;}
+.market-hero .market-copy{max-width:66rem;}
+.market-hero .market-label{color:#bccdde;font-size:.69rem;font-weight:730;letter-spacing:.12em;text-transform:uppercase;margin:0 0 .27rem}
+.market-hero h1{font-size:clamp(1.55rem,3vw,2.42rem);font-weight:750;line-height:1.11;color:#fff;margin:0 0 .44rem;padding:0;letter-spacing:-.032em;}
+.market-hero p{font-size:clamp(.87rem,1.22vw,.98rem);line-height:1.42;color:#e1ebf4;margin:0;}
 </style>
 <section class="market-hero" aria-labelledby="market-title">
   <div class="market-copy">
@@ -55,7 +49,7 @@ _HERO = '''<style>
 _CSS = '''*{box-sizing:border-box}html,body{margin:0;height:100%;font:14px system-ui,sans-serif;color:#15263b;background:#fff}
 body{padding:2px 2px 4px;overflow:hidden}a{color:#17457d}a:focus-visible,[tabindex]:focus-visible{outline:2px solid #315d98;outline-offset:-2px}
 .index-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;overflow:auto;padding:1px 0 5px;scroll-snap-type:x proximity}
-.index-card{border:1px solid #dce4ef;border-top:3px solid #bd9244;border-radius:11px;overflow:hidden;min-width:0;padding:8px 6px 0;scroll-snap-align:start;background:#fff}
+.index-card{border:1px solid #d6dee6;border-top:2px solid #6f879f;border-radius:5px;overflow:hidden;min-width:0;padding:8px 6px 0;scroll-snap-align:start;background:#fff}
 .index-card h3{margin:0 4px 3px;font-size:15px;line-height:1.1;color:#132b48}
 .index-card p{font-size:11px;color:#435973;margin:0 4px 7px;line-height:1.15;min-height:25px}
 .index-card .tradingview-widget-container{height:177px!important}
@@ -64,7 +58,7 @@ body{padding:2px 2px 4px;overflow:hidden}a{color:#17457d}a:focus-visible,[tabind
 .tradingview-widget-copyright{min-height:23px;display:flex;justify-content:center;align-items:center;gap:.3em;font-size:11px;text-align:center;color:#40516a}
 .news-feed{display:block;width:100%;height:99%}
 .news-fallback{margin:.75rem}
-.market-wide{height:100%;border:1px solid #dce4ef;border-radius:11px;padding:4px 4px 0;overflow:hidden;background:#fff}
+.market-wide{height:100%;border:1px solid #d6dee6;border-radius:5px;padding:4px 4px 0;overflow:hidden;background:#fff}
 @media(max-width:940px){.index-grid{grid-template-columns:repeat(5,minmax(205px,1fr))}}
 @media(max-width:640px){.index-grid{grid-template-columns:repeat(5,minmax(223px,60%))}}'''
 

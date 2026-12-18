@@ -1,0 +1,70 @@
+/* Investment Copilot: presentation only. Native controls retain their roles, keys and behaviour. */
+:root{
+  --ic-paper:#f3f5f7;--ic-surface:#fff;--ic-tint:#eef2f6;--ic-ink:#202b36;--ic-muted:#526170;
+  --ic-navy:#142a41;--ic-mid:#284b6a;--ic-link:#1f537b;--ic-rule:#d6dee6;--ic-strong:#a7b7c6;
+  --ic-pos:#146747;--ic-neg:#a13f45;--ic-warn:#82511a;--ic-radius:5px;
+}
+[data-testid=stAppViewContainer], [data-testid=stMain] {background:var(--ic-paper);color:var(--ic-ink);}
+[data-testid=stHeader]{background:var(--ic-paper);border-bottom:1px solid var(--ic-rule);}
+[data-testid=stMainBlockContainer]{max-width:1580px;padding:3.85rem clamp(1.05rem,3vw,2.65rem) 2.7rem;}
+[data-testid=stMainBlockContainer] h1,[data-testid=stMainBlockContainer] h2,[data-testid=stMainBlockContainer] h3 {color:var(--ic-navy);letter-spacing:-.024em;line-height:1.22;}
+[data-testid=stMainBlockContainer] h1{font-size:clamp(1.55rem,2.15vw,2.26rem);margin-block:.06rem .18rem;}
+[data-testid=stMainBlockContainer] h2{font-size:clamp(1.22rem,1.7vw,1.57rem);margin-block:.22rem .13rem;}
+[data-testid=stMainBlockContainer] h3{font-size:1.16rem;}
+[data-testid=stMarkdownContainer] a{color:var(--ic-link);text-underline-offset:.16em;}
+[data-testid=stCaptionContainer] p{color:var(--ic-muted);line-height:1.42;}
+.ic-masthead{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;
+  padding:.64rem .9rem;background:var(--ic-surface);border:1px solid var(--ic-rule);border-radius:var(--ic-radius);
+  border-left:3px solid var(--ic-navy);color:var(--ic-navy);line-height:1.15;}
+.ic-mark{display:grid;place-items:center;width:34px;height:34px;border-radius:3px;background:var(--ic-navy);
+  color:#f4f7fa;font:750 .78rem ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.05em;}
+.ic-name{display:grid;gap:.16rem;min-width:0;}.ic-name strong{font-size:1rem;letter-spacing:-.018em;}
+.ic-name small,.ic-product-note{font-size:.69rem;line-height:1.3;font-weight:640;letter-spacing:.05em;color:var(--ic-muted);}
+.ic-product-note{text-transform:uppercase;border-left:1px solid var(--ic-rule);padding-left:.85rem;white-space:nowrap;}
+[data-testid=stTabs] [role=tablist]{gap:.16rem .35rem;min-width:0;}
+[data-testid=stTabs] [role=tab]{color:var(--ic-muted);font-size:.9rem;min-height:42px;padding:.39rem .77rem;border-radius:var(--ic-radius) var(--ic-radius) 0 0;font-weight:670;white-space:normal;}
+[data-testid=stTabs] [role=tab][aria-selected=true]{color:var(--ic-navy);background:var(--ic-surface);}
+[data-testid=stTabs] [data-baseweb=tab-highlight]{background:var(--ic-navy);height:2px;}
+.st-key-seccion_principal > [data-testid=stTabs] > [data-baseweb=tabs] > [role=tablist]{border:1px solid var(--ic-rule);border-bottom:0;background:var(--ic-tint);padding:0 .36rem;}
+[data-testid=stSidebar]{background:#f8fafb;border-right:1px solid var(--ic-rule);}
+[data-testid=stSidebar] [data-testid=stSidebarContent]{border:0;}
+[data-testid=stSidebar] [data-testid=stWidgetLabel] p,[data-testid=stSidebar] label>div:first-child {font-weight:650;}
+[data-testid=stMainBlockContainer] [data-testid=stMetric],[data-testid=stPlotlyChart]{
+  background:var(--ic-surface);border:1px solid var(--ic-rule);border-radius:var(--ic-radius);min-width:0;}
+[data-testid=stMainBlockContainer] [data-testid=stMetric]{padding:.68rem .8rem;border-top:2px solid var(--ic-strong);}
+[data-testid=stMetricLabel] p{font-size:.77rem;color:var(--ic-muted);font-weight:650;}
+[data-testid=stMetricValue]{font-variant-numeric:tabular-nums lining-nums;letter-spacing:-.022em;color:var(--ic-navy);}
+[data-testid=stMetricDelta] {font-variant-numeric:tabular-nums;}
+[data-testid=stDataFrame]{border:1px solid var(--ic-rule);border-radius:var(--ic-radius);background:var(--ic-surface);max-width:100%;}
+[data-testid=stTable] table{font-variant-numeric:tabular-nums;}
+[data-testid=stTable] thead th{background:var(--ic-tint);color:var(--ic-navy);}
+[data-testid=stExpander] details{background:var(--ic-surface);border-color:var(--ic-rule);border-radius:var(--ic-radius);}
+[data-testid=stExpander] summary{min-height:39px;}
+[data-testid=stExpander] summary p{font-weight:650;}
+[data-testid=stNumberInput] input{font-variant-numeric:tabular-nums lining-nums;}
+[data-testid=stButton] button:not([data-variant=tertiary]),[data-testid=stDownloadButton] button,[data-testid=stLinkButton] a{border-radius:var(--ic-radius);border-color:var(--ic-strong);min-height:37px;font-weight:620;}
+[data-testid=stButton] button[data-variant=primary],[data-testid=stDownloadButton] button[data-variant=primary]{background:var(--ic-navy);border-color:var(--ic-navy);color:#fff;}
+[data-baseweb=radio] input:checked + div,[data-baseweb=checkbox] input:checked + div{border-color:var(--ic-navy);background-color:var(--ic-navy);}
+[data-baseweb=slider] [role=slider] {background:var(--ic-mid);border-color:var(--ic-mid);}
+[data-baseweb=slider] [data-testid=stSliderThumbValue]{color:var(--ic-mid);}
+[data-testid=stMainBlockContainer] :is(button,a,input,select,summary,[role=tab],[role=slider]):focus-visible,
+[data-testid=stSidebar] :is(button,a,input,select,summary,[role=slider]):focus-visible{
+  outline:2px solid var(--ic-link);outline-offset:2px;}
+.ic-region-label{color:var(--ic-muted);font-size:.69rem;letter-spacing:.10em;font-weight:700;text-transform:uppercase;line-height:1.25;}
+.st-key-ic_dcf_heading{padding:.9rem 1.1rem;background:var(--ic-surface);border:1px solid var(--ic-rule);border-radius:var(--ic-radius);border-left:3px solid var(--ic-mid);}
+.st-key-ic_dcf_heading p{margin:.2rem 0;color:var(--ic-muted);}.st-key-ic_dcf_heading h1{padding:0;}
+@media(max-width:1100px){.ic-masthead{gap:9px;}.ic-product-note{white-space:normal;}.st-key-mn_shell .mn-top{align-items:flex-start;}}
+@media(max-width:760px){[data-testid=stMainBlockContainer]{padding-inline:.85rem;} .ic-masthead{grid-template-columns:auto 1fr;}.ic-product-note{grid-column:2;padding:0;border:0;}}
+@media(prefers-reduced-motion:reduce){.ic-masthead{scroll-behavior:auto;}}
+
+.st-key-ic_dcf_heading [data-testid=stVerticalBlock]{gap:.25rem;}
+/* React Aria controls in the deployed Streamlit version. Keep track positions and interactions. */
+[data-testid=stMainBlockContainer] .market-hero h1{color:#fff;font-size:clamp(1.55rem,3vw,2.42rem);margin:0 0 .44rem;}
+[data-testid=stTabs] [data-testid=stTab] .react-aria-SelectionIndicator{background:var(--ic-navy);}
+[data-testid=stTabs].st-key-seccion_principal > div > [role=tablist]{background:var(--ic-tint);border:1px solid var(--ic-rule);border-radius:var(--ic-radius) var(--ic-radius) 0 0;padding:0 .26rem;}
+[data-testid=stRadioGroup] [data-selected] > div > div:first-child{background:var(--ic-mid);border-color:var(--ic-mid);}
+[data-testid=stSlider] [role=group] > [data-orientation] > div:first-child{filter:hue-rotate(205deg) saturate(.52);}
+[data-testid=stSlider] [role=group] > [data-orientation] > div[data-rac]{background-color:var(--ic-mid);}
+[data-testid=stSlider] [data-testid=stSliderThumbValue] *{color:var(--ic-mid);}
+[data-testid=stSidebar] [data-testid=stNumberInput] [data-baseweb=input]:focus-within,
+[data-testid=stMainBlockContainer] [data-testid=stNumberInput] [data-baseweb=input]:focus-within{border-color:var(--ic-link);}

@@ -31,7 +31,7 @@ _FMT = lambda n,d=1: f'{n:,.{d}f}'.replace(',','\0').replace('.',',').replace('\
 
 def _header():
     st.html(Path(__file__).with_name('mesa_native.css'))
-    st.html('<div class="mn-top"><span class="mn-monogram" aria-hidden="true">M.</span><div>'
+    st.html('<div class="mn-top"><span class="mn-monogram" aria-hidden="true">01</span><div>'
             '<p class="mn-label">INVESTIGACIÓN DE EMPRESAS</p><h1>Mesa de análisis</h1>'
             '<p>Explora el negocio, los resultados y las publicaciones de cada empresa.</p></div><span class="mn-pill">SEC EDGAR · Cuentas oficiales</span></div>')
 
@@ -300,7 +300,7 @@ def _rail(route, issuer=None, section=None):
         if area: st.session_state['mn_route']=area
         if page: st.session_state['mn_company_page']=page
     with st.sidebar,st.container(key='mn_rail'):
-        st.html('<div class="mn-rail-title"><small>VALORADOR DCF</small><strong>Mesa de análisis</strong></div>')
+        st.html('<div class="mn-rail-title"><small>INVESTMENT COPILOT</small><strong>Mesa de análisis</strong></div>')
         if issuer:
             st.caption(str(issuer['ticker'])+' · Ficha de empresa')
             quick=(('Resumen','dashboard'),('Evolución financiera','show_chart'),('Estados SEC','table_chart'),('Documentos','description'),('Escenarios e informe','functions'))

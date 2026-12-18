@@ -11,6 +11,7 @@ Ejecución:
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 from typing import Dict, List
 
 import numpy as np
@@ -320,15 +321,25 @@ def _render_support_sidebar() -> None:
     # st.components.v1.html("<!-- HTML/JS del proveedor -->", height=120, scrolling=False)
 
 
+_visual_theme = Path(__file__).with_name("terminal_ui.css")
+if _visual_theme.is_file():
+    st.html(_visual_theme)
+st.html('''<header class="ic-masthead" aria-label="Investment Copilot">
+  <span class="ic-mark" aria-hidden="true">IC</span>
+  <div class="ic-name"><strong>Investment Copilot</strong><small>Valorador DCF · Mesa de análisis</small></div>
+  <span class="ic-product-note">Análisis fundamental</span>
+</header>''')
+
 home_page, dcf_page, mesa_page = st.tabs(
     ["Inicio", "Valorador DCF", "Mesa de análisis"], key="seccion_principal", on_change="rerun"
 )
 
 
 def _render_tool_title() -> None:
-    st.title("Valorador DCF y Mesa de análisis")
-    st.caption("Estimación modular de Ke y WACC mediante **CAPM**, **APT Macroeconómico (FRED)** y **Fama-French 5 Factores**.")
-
+    with st.container(key="ic_dcf_heading"):
+        st.html('<span class="ic-region-label">Valoración · Flujos descontados</span>')
+        st.title("Valorador DCF y Mesa de análisis")
+        st.caption("Estimación modular de Ke y WACC mediante **CAPM**, **APT Macroeconómico (FRED)** y **Fama-French 5 Factores**.")
 
 def _render_legal() -> None:
     st.divider()

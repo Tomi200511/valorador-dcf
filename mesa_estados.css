@@ -34,3 +34,4 @@
 .eh-panel .eh-filing-table th{text-transform:none;letter-spacing:normal;}
 .eh-original{scroll-margin-top:12px;}
 @media(max-width:600px){.eh-year-alt{display:none;}}
+.eh-panel,.eh-scroll,.eh-chart{border-radius:5px;border-color:#d6dee6}.eh-panel{color:#202b36}.eh-panel table{font-variant-numeric:tabular-nums}.eh-panel .eh-table thead th,.eh-panel .eh-table th:first-child{background:#eef2f6}.eh-panel button,.eh-jump,.eh-actions select{border-radius:4px}.eh-panel button[aria-pressed=true],.eh-panel button:hover{background:#142a41;border-color:#142a41}.eh-scroll{scrollbar-color:#8394a6 #ebf0f4}
