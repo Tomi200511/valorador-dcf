@@ -57,7 +57,12 @@ def render_finance_help(group, slot):
     titles={'inputs':'variables de valoración','models':'tasas y modelos','outputs':'resultados y sensibilidad','desk':'cifras y ratios de la Mesa'}
     with st.expander('IA opcional · Explicar '+titles[group]):
         q=st.checkbox('Activar explicaciones con mi clave Groq',key='groq_help_'+slot)
-        if not q:return
+        if not q:
+            if group=='desk' and st.checkbox('Consultar el glosario sin clave',key='glosario_'+slot):
+                term=st.selectbox('Variable o ratio',tuple(DEFINITIONS[group]),key='glosario_term_'+slot)
+                st.caption('Definición del glosario. No usa IA, no gasta cuota ni envía datos.')
+                st.write(DEFINITIONS[group][term])
+            return
         term=st.selectbox('Variable o ratio',tuple(DEFINITIONS[group]),key='groq_term_'+slot)
         st.caption('Se envía la definición de la variable elegida. No se envían tu ticker, precio, CSV, hipótesis ni resultados.')
         st.iframe(markup(packet(group,term),'definitions','Explicar una variable o ratio'),height=500,alt='Explicación financiera aislada')

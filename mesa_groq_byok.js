@@ -58,8 +58,8 @@ function render(plan){
     if(table.length)statement(section,table);
     for(const id of ids)if(!table.includes(id))item(section,id);
   }
-  toolbar.hidden=false;controls.hidden=true;if(mode==='report')print.hidden=false;
-  toolbar.scrollIntoView({block:'start'});
+  toolbar.hidden=false;if(controls)controls.hidden=true;if(mode==='report')print.hidden=false;
+  if(controls)toolbar.scrollIntoView({block:'start'});
 }
 async function readLimited(res){
   const rd=res.body.getReader();const decoder=new TextDecoder();let text='',n=0;
@@ -67,9 +67,13 @@ async function readLimited(res){
   finally{rd.releaseLock();}
 }
 function reset(){task?.abort();task=null;key.value='';output.replaceChildren();go.disabled=false;print.hidden=true;toolbar.hidden=true;controls.hidden=false;}
+print.addEventListener('click',()=>{if(!print.hidden)window.print();});
+if(!controls){
+  try{const selection=JSON.parse(atob(PUBLIC_SELECTION));render(validated(selection));}
+  catch(e){output.replaceChildren();elt(output,'p','Respuesta no válida. Los datos de la Mesa siguen disponibles.','banner');}
+}else{
 clear.addEventListener('click',()=>{reset();status.textContent='Clave y resultado borrados.';});
 by('again').addEventListener('click',()=>{reset();status.textContent='Introduce tu clave para otra consulta.';key.focus();});
-print.addEventListener('click',()=>{if(!print.hidden)window.print();});
 window.addEventListener('pagehide',reset);
 go.addEventListener('click',async()=>{
   if(task)return;
@@ -99,3 +103,4 @@ go.addEventListener('click',async()=>{
   }catch(e){if(task===controller){output.replaceChildren();status.textContent=controller.signal.aborted?'Tiempo de espera agotado. La Mesa sigue disponible.':'Respuesta no válida. No se modificó la información de la Mesa.';}}
   finally{clearTimeout(timer);secret='';if(task===controller){task=null;go.disabled=false;}}
 });
+}
