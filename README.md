@@ -121,3 +121,14 @@ No pegues claves en mensajes, archivos públicos, commits o capturas. Para desac
 ## Aviso legal
 
 Herramienta de uso exclusivamente educativo e informativo. No constituye asesoramiento financiero ni una recomendación de compra o venta. Usa SEC EDGAR para cuentas y FRED para series macro de la Reserva Federal y BLS. El modelo APT usa `BAA10Y` vía FRED como insumo estadístico, sin mostrar ni redistribuir la serie original. Los factores de la biblioteca de Kenneth French se usan para calcular estadísticas y gráficos educativos, no se redistribuyen. Las fuentes pueden tener retrasos o límites de consulta; reintenta o pulsa «Actualizar datos de las fuentes». El panel opcional de mercado es independiente del motor DCF.
+
+## Pruebas financieras del motor DCF
+
+Valores sintéticos en unidades monetarias y acciones (tasas en decimales). No proceden de `dcf_engine.py`.
+
+- Perpetuidad plana: el descuento de cinco flujos de 100 más una perpetuidad de 100 iniciada en el sexto año es algebraicamente igual a 100 / r hoy. Para FCFF, sumar caja y restar deuda antes de dividir por acciones. Para FCFE, caja y deuda de la fila son deliberadamente grandes e irrelevantes. Si el puente da patrimonio negativo con Gordon válido, el valor por acción de esta presentación se acota a cero, con advertencia y patrimonio sin acotar trazable.
+- g terminal −2 %: los cinco primeros flujos siguen a 100. VT5 = (100 × 0,98) / (0,08 − (−0,02)) = 980. PV explícito = (100 / 0,08) × (1 − 1/1,08⁵); EV = PV explícito + 980 / 1,08⁵; patrimonio = EV + 25 − 100. CSV redondeado al rango de precisión de doble flotante.
+
+Los números tienen tolerancias absolutas y relativas en los tests. No son precios o valoraciones de ningún emisor.
+
+Ejecuta `python -m pytest test_dcf_engine.py -q` en el entorno de pruebas con `pytest` instalado. Los resultados inválidos usan códigos tipados y valores nulos en `valuation_snapshot`; la sensibilidad conserva celdas N/D sin convertirlas en cero.

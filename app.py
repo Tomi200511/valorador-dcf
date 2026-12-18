@@ -29,6 +29,7 @@ from mesa_view import render_mesa
 from visitor_prices import attach_visitor_prices
 
 from dcf_engine import (
+    DCFError,
     DCFResult,
     FlowType,
     build_comparison_table,
@@ -653,7 +654,8 @@ with dcf_page:
     for name, ke, wacc, available, error in options:
         if not available:
             dcf_results.append(DCFResult(model_name=name, valid=False, error_message=error,
-                                         ke=np.nan, wacc=np.nan, terminal_growth=terminal_g, flow_type=flow_type))
+                                         ke=np.nan, wacc=np.nan, terminal_growth=terminal_g, flow_type=flow_type,
+                                         error_code=DCFError.MODEL_UNAVAILABLE))
             continue
         result = compute_dcf(model_name=name, fcf_base=fcf_base_used, growth_rates=growth_rates,
                              ke=ke, wacc=wacc, terminal_growth=terminal_g,
@@ -943,7 +945,7 @@ with dcf_page:
             )
 
             text_matrix = [
-                [f"{sym}{v:,.2f}" if np.isfinite(v) else "N/A" for v in row]
+                [f"{sym}{v:,.2f}" if np.isfinite(v) else "" for v in row]
                 for row in sens_df.values
             ]
             fig_heat = go.Figure(
@@ -955,13 +957,22 @@ with dcf_page:
                     zmid=company.current_price if company.current_price > 0 else None,
                     text=text_matrix,
                     texttemplate="%{text}",
+                    hoverongaps=False,
                     colorbar=dict(title=f"Valor ({company.currency})"),
                     hovertemplate=flow_type.rate_label + ": %{y}<br>g: %{x}<br>Valor Intrínseco: %{text}<extra></extra>",
                 )
             )
+            # Plotly does not draw text for NaN heatmap cells. Label them separately without assigning a numerical value.
+            for i, rate_label in enumerate(sens_df.index):
+                for j, growth_label in enumerate(sens_df.columns):
+                    if not np.isfinite(sens_df.iat[i, j]):
+                        fig_heat.add_annotation(x=growth_label, y=rate_label, text="N/D", showarrow=False,
+                                                font=dict(color="#64748B", size=10))
             fig_heat.update_layout(
                 title=(f"Valor por acción frente al precio aportado de {sym}{company.current_price:,.2f}"
                        if company.current_price > 0 else "Valor por acción sin precio de referencia"),
+                xaxis_type="category",
+                yaxis_type="category",
                 xaxis_title="Tasa de crecimiento perpetuo (g)",
                 yaxis_title=flow_type.rate_label,
                 height=430,

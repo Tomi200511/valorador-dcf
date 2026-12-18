@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from math import isfinite
+from math import fsum, isfinite
 from numbers import Real
 from typing import List, Optional
 
@@ -29,8 +29,72 @@ class FlowType(StrEnum):
         return 'WACC' if self is FlowType.FCFF else 'Ke'
 
 
+class DCFError(StrEnum):
+    FLOW_TYPE_INVALID = 'FLOW_TYPE_INVALID'
+    SHARES_INVALID = 'SHARES_INVALID'
+    BRIDGE_INCOMPLETE = 'BRIDGE_INCOMPLETE'
+    RATE_INVALID = 'RATE_INVALID'
+    G_INVALID = 'G_INVALID'
+    RATE_NOT_ABOVE_G = 'RATE_NOT_ABOVE_G'
+    FLOW_INVALID = 'FLOW_INVALID'
+    TERMINAL_FLOW_NONPOSITIVE = 'TERMINAL_FLOW_NONPOSITIVE'
+    NONFINITE_VALUE = 'NONFINITE_VALUE'
+    MODEL_UNAVAILABLE = 'MODEL_UNAVAILABLE'
+
+
 def _finite(value: object) -> bool:
-    return isinstance(value, Real) and not isinstance(value, bool) and isfinite(value)
+    try:
+        return isinstance(value, Real) and not isinstance(value, bool) and isfinite(value)
+    except (OverflowError, TypeError, ValueError):
+        return False
+
+
+def _optional(value: object) -> float | None:
+    return float(value) if _finite(value) else None
+
+
+def _five(values):
+    try:
+        if isinstance(values, (str, bytes, dict)) or len(values) != 5:
+            return None
+        vals = list(values)
+        if len(vals) == 5 and all(_finite(x) for x in vals):
+            return [float(x) for x in vals]
+    except (TypeError, ValueError, OverflowError):
+        pass
+    return None
+
+
+@dataclass(frozen=True)
+class TerminalCheck:
+    error_code: DCFError | None = None
+    flow_6: float | None = None
+    value_at_5: float | None = None
+
+    @property
+    def valid(self) -> bool:
+        return self.error_code is None
+
+
+def validate_gordon(rate: float, g: float, flow_5: float) -> TerminalCheck:
+    """Pure numerical check. Economic sustainability must be assessed separately."""
+    if not _finite(rate) or rate <= 0:
+        return TerminalCheck(DCFError.RATE_INVALID)
+    if not _finite(g) or g <= -1:
+        return TerminalCheck(DCFError.G_INVALID)
+    if rate <= g:
+        return TerminalCheck(DCFError.RATE_NOT_ABOVE_G)
+    if not _finite(flow_5):
+        return TerminalCheck(DCFError.NONFINITE_VALUE)
+    flow_6 = float(flow_5) * (1 + float(g))
+    if not _finite(flow_6):
+        return TerminalCheck(DCFError.NONFINITE_VALUE)
+    if flow_6 <= 0:
+        return TerminalCheck(DCFError.TERMINAL_FLOW_NONPOSITIVE)
+    terminal = flow_6 / (float(rate) - float(g))
+    if not _finite(terminal):
+        return TerminalCheck(DCFError.NONFINITE_VALUE)
+    return TerminalCheck(flow_6=flow_6, value_at_5=terminal)
 
 
 @dataclass
@@ -44,22 +108,23 @@ class DCFResult:
     wacc: float = 0.0
     terminal_growth: float = 0.0
     projections: pd.DataFrame = field(default_factory=pd.DataFrame)
-    sum_pv_fcf: float = 0.0
-    terminal_value: float = 0.0
-    pv_terminal_value: float = 0.0
+    sum_pv_fcf: Optional[float] = None
+    terminal_value: Optional[float] = None
+    pv_terminal_value: Optional[float] = None
     tv_pct_of_ev: Optional[float] = None
     enterprise_value: Optional[float] = None
     cash: Optional[float] = None
     total_debt: Optional[float] = None
-    equity_value: float = 0.0
-    diluted_shares: float = 1.0
+    equity_value: Optional[float] = None
+    diluted_shares: Optional[float] = None
     intrinsic_value: Optional[float] = None
-    current_price: float = 0.0
+    current_price: Optional[float] = None
     upside_pct: Optional[float] = None
     margin_of_safety_pct: Optional[float] = None
     warnings: List[str] = field(default_factory=list)
-    flow_type: FlowType = FlowType.FCFF
+    flow_type: Optional[FlowType] = FlowType.FCFF
     discount_rate: Optional[float] = None
+    error_code: Optional[DCFError] = None
 
 
 def compute_dcf(
@@ -78,70 +143,97 @@ def compute_dcf(
     explicit_flows: Optional[List[float]] = None,
 ) -> DCFResult:
     """Discount a named basis; FCFF uses WACC and an EV bridge, FCFE uses Ke directly."""
-    mode = FlowType(flow_type)
-    discount = wacc if mode is FlowType.FCFF else ke
+    try:
+        mode = FlowType(flow_type)
+    except (ValueError, TypeError):
+        return DCFResult(model_name, False, error_message='Tipo de flujo no admitido: elige FCFF o FCFE.',
+                         flow_type=None, error_code=DCFError.FLOW_TYPE_INVALID)
+    discount = _optional(wacc if mode is FlowType.FCFF else ke)
+    price = float(current_price) if _finite(current_price) and current_price > 0 else None
     warnings = []
 
-    def invalid(message, projections=None):
-        return DCFResult(model_name, False, error_message=message, ke=ke, wacc=wacc,
-                         flow_type=mode, discount_rate=discount if _finite(discount) else None,
-                         terminal_growth=terminal_growth, current_price=current_price,
+    def invalid(code, message, projections=None):
+        return DCFResult(model_name, False, error_message=message, error_code=code,
+                         ke=ke, wacc=wacc, flow_type=mode, discount_rate=discount,
+                         terminal_growth=terminal_growth, current_price=price,
                          projections=projections if projections is not None else pd.DataFrame(), warnings=warnings)
 
     if not _finite(diluted_shares) or diluted_shares <= 0:
-        return invalid('El número de acciones debe ser finito y mayor que cero.')
+        return invalid(DCFError.SHARES_INVALID, 'El número de acciones debe ser finito y mayor que cero.')
     if mode is FlowType.FCFF and not all(_finite(v) and v >= 0 for v in (cash, total_debt)):
-        return invalid('El FCFF necesita caja y deuda financiera válidas para pasar de EV a patrimonio.')
-    if not _finite(terminal_growth) or terminal_growth <= -1:
-        return invalid('El crecimiento perpetuo debe ser finito y superior al −100 %.')
-    if not _finite(discount) or discount <= 0 or discount <= terminal_growth:
-        return invalid(f'La tasa {mode.rate_label} debe ser positiva y mayor que g para usar Gordon.')
-    if discount - terminal_growth < .005:
-        warnings.append(f'El diferencial {mode.rate_label} − g es inferior a 50 pb: el valor terminal es muy sensible.')
+        return invalid(DCFError.BRIDGE_INCOMPLETE, 'El FCFF necesita caja y deuda financiera válidas para pasar de EV a patrimonio.')
     if explicit_flows is not None:
-        if len(explicit_flows) != 5 or not all(_finite(f) for f in explicit_flows):
-            return invalid(f'Introduce cinco flujos anuales {mode.value} finitos.')
-        flows = list(explicit_flows)
-        growth = [None] + [flows[i]/flows[i-1]-1 if flows[i-1]>0 else None for i in range(1,5)]
+        flows = _five(explicit_flows)
+        if flows is None:
+            return invalid(DCFError.FLOW_INVALID, f'Introduce cinco flujos anuales {mode.value} finitos.')
+        growth = [None] + [_optional(flows[i] / flows[i-1] - 1) if flows[i-1] > 0 else None for i in range(1,5)]
     else:
-        if len(growth_rates)!=5 or not all(_finite(g) and g>=-1 for g in growth_rates):
-            return invalid('Se requieren cinco tasas de crecimiento anuales finitas, ninguna inferior a −100 %.')
+        growth = _five(growth_rates)
+        if growth is None or any(g < -1 for g in growth):
+            return invalid(DCFError.FLOW_INVALID, 'Se requieren cinco tasas de crecimiento anuales finitas, ninguna inferior a −100 %.')
         if not _finite(fcf_base):
-            return invalid(f'Introduce una base {mode.value}; CFO − CapEx histórico no se copia automáticamente.')
-        flows, growth, prev = [], growth_rates, fcf_base
+            return invalid(DCFError.FLOW_INVALID, f'Introduce una base {mode.value}; CFO − CapEx histórico no se copia automáticamente.')
+        flows, prev = [], float(fcf_base)
         for g in growth:
             prev *= 1+g
             flows.append(prev)
-        if fcf_base<=0:
+        if fcf_base <= 0:
             warnings.append('Una base negativa no se recupera por multiplicación. Introduce cinco flujos explícitos si puedes justificar la recuperación.')
     if not all(_finite(f) for f in flows):
-        return invalid('La proyección excede el rango numérico admitido.')
+        return invalid(DCFError.NONFINITE_VALUE, 'La proyección excede el rango numérico admitido.')
+    check = validate_gordon(discount, terminal_growth, flows[-1])
+    if not check.valid:
+        messages = {
+            DCFError.RATE_INVALID: f'La tasa {mode.rate_label} debe ser finita y positiva para usar Gordon.',
+            DCFError.RATE_NOT_ABOVE_G: f'La tasa {mode.rate_label} debe ser mayor que g para usar Gordon.',
+            DCFError.G_INVALID: 'El crecimiento perpetuo debe ser finito y superior al −100 %.',
+            DCFError.TERMINAL_FLOW_NONPOSITIVE: f'Gordon no es aplicable: el {mode.value} terminal debe ser positivo. Revisa los flujos de recuperación.',
+            DCFError.NONFINITE_VALUE: 'El valor terminal excede el rango numérico admitido.',
+        }
+        return invalid(check.error_code, messages[check.error_code])
+    terminal = check.value_at_5
+    if discount - terminal_growth < .005:
+        warnings.append(f'El diferencial {mode.rate_label} − g es inferior a 50 pb: el valor terminal es muy sensible.')
+    dfactor = 1.0 / (1.0 + discount)
+    factors = [dfactor ** i for i in range(1, 6)]
+    pvs = [flow * factor for flow,factor in zip(flows, factors)]
     projections = pd.DataFrame([
-        {'Año':f'Año {i}', 'Crecimiento':g, 'FCF_Proyectado':flow, 'Factor_Descuento':factor, 'PV_FCF':flow*factor}
-        for i,(flow,g) in enumerate(zip(flows,growth),1) for factor in [(1/(1+discount))**i]
+        {'Año':f'Año {i}', 'Crecimiento':g, 'FCF_Proyectado':flow, 'Factor_Descuento':factor, 'PV_FCF':pv}
+        for i,(flow,g,factor,pv) in enumerate(zip(flows,growth,factors,pvs),1)
     ])
-    next_flow = flows[-1]*(1+terminal_growth)
-    if not _finite(next_flow) or next_flow<=0:
-        return invalid(f'Gordon no es aplicable: el {mode.value} terminal debe ser positivo. Revisa los flujos de recuperación.',projections)
-    pv_flows = float(projections['PV_FCF'].sum())
-    terminal = next_flow/(discount-terminal_growth)
-    pv_tv = terminal*(1/(1+discount))**5
-    total = pv_flows+pv_tv
-    equity = total+cash-total_debt if mode is FlowType.FCFF else total
-    if not all(_finite(n) for n in (pv_flows,terminal,pv_tv,total,equity,equity/diluted_shares)):
-        return invalid('El valor calculado excede el rango numérico admitido.',projections)
-    if equity<0:
+    try:
+        pv_flows = fsum(pvs)
+        pv_tv = terminal * factors[-1]
+        total = fsum((pv_flows, pv_tv))
+        equity = fsum((total, float(cash), -float(total_debt))) if mode is FlowType.FCFF else total
+        raw_per_share = equity / float(diluted_shares)
+    except (OverflowError, ValueError):
+        return invalid(DCFError.NONFINITE_VALUE, 'El valor calculado excede el rango numérico admitido.', projections)
+    if not all(_finite(n) for n in (pv_flows,pv_tv,total,equity,raw_per_share)):
+        return invalid(DCFError.NONFINITE_VALUE, 'El valor calculado excede el rango numérico admitido.', projections)
+    if equity < 0:
         warnings.append('El valor del patrimonio es negativo antes de aplicar responsabilidad limitada. El valor por acción se acota a cero.')
-    intrinsic = max(0.0,equity/diluted_shares)
-    price = float(current_price) if _finite(current_price) and current_price>0 else 0.0
+    intrinsic = max(0.0, raw_per_share)
     return DCFResult(model_name, True, ke=ke, wacc=wacc, terminal_growth=terminal_growth,
                      projections=projections,sum_pv_fcf=pv_flows,terminal_value=terminal,pv_terminal_value=pv_tv,
-                     tv_pct_of_ev=(pv_tv/total*100 if total>0 else None),enterprise_value=total if mode is FlowType.FCFF else None,
+                     tv_pct_of_ev=_optional(pv_tv / total * 100) if total > 0 else None,
+                     enterprise_value=total if mode is FlowType.FCFF else None,
                      cash=cash if mode is FlowType.FCFF else None,total_debt=total_debt if mode is FlowType.FCFF else None,
                      equity_value=equity,diluted_shares=diluted_shares,intrinsic_value=intrinsic,current_price=price,
-                     upside_pct=(intrinsic/price-1)*100 if price else None,
-                     margin_of_safety_pct=(1-price/intrinsic)*100 if price and intrinsic>0 else None,
+                     upside_pct=_optional((intrinsic/price-1)*100) if price else None,
+                     margin_of_safety_pct=_optional((1-price/intrinsic)*100) if price and intrinsic>0 else None,
                      warnings=warnings,flow_type=mode,discount_rate=discount)
+
+
+def valuation_snapshot(result: DCFResult) -> dict:
+    """Strictly serializable result for future export and diagnostics. No export UI."""
+    return {'valid':result.valid, 'error_code':result.error_code.value if result.error_code else None,
+            'error_message':result.error_message, 'flow_type':result.flow_type.value if result.flow_type else None,
+            'discount_rate':_optional(result.discount_rate), 'terminal_growth':_optional(result.terminal_growth),
+            'terminal_value':_optional(result.terminal_value) if result.valid else None,
+            'enterprise_value':_optional(result.enterprise_value) if result.valid else None,
+            'equity_value':_optional(result.equity_value) if result.valid else None,
+            'intrinsic_value':_optional(result.intrinsic_value) if result.valid else None}
 
 
 def build_sensitivity_matrix(
@@ -164,22 +256,40 @@ def build_sensitivity_matrix(
     Construye una matriz 2D (filas: WACC, columnas: g) con el valor intrínseco por acción.
     La misma validación que el modelo marca las combinaciones inválidas como NaN.
     """
-    wacc_grid = [base_wacc + i * wacc_step for i in range(-n_steps, n_steps + 1)]
-    g_grid = [base_g + j * g_step for j in range(-n_steps, n_steps + 1)]
+    if (isinstance(n_steps, bool) or not isinstance(n_steps, int) or not 0 <= n_steps <= 30
+            or not all(_finite(x) for x in (base_wacc, base_g, wacc_step, g_step))
+            or wacc_step <= 0 or g_step <= 0):
+        raise ValueError('Usa una rejilla finita con pasos positivos.')
+    wacc_grid = [float(base_wacc) + i * float(wacc_step) for i in range(-n_steps, n_steps + 1)]
+    g_grid = [float(base_g) + j * float(g_step) for j in range(-n_steps, n_steps + 1)]
+    if not all(_finite(x) for x in (*wacc_grid, *g_grid)):
+        raise ValueError('La rejilla excede el rango numérico admitido.')
 
-    matrix = pd.DataFrame(
-        index=[f"{w:.2%}" for w in wacc_grid],
-        columns=[f"{g:.2%}" for g in g_grid],
-        dtype=float,
-    )
+    def grid_labels(numbers):
+        for precision in (2, 4, 8, 12):
+            labels = [f'{x:.{precision}%}' for x in numbers]
+            if len(set(labels)) == len(labels):
+                return labels
+        # Large or very close floats can still have identical formatted values.
+        return [f'{x:.15e} (punto {i+1})' for i,x in enumerate(numbers)]
 
-    for w in wacc_grid:
-        for g in g_grid:
+    vals = np.full((len(wacc_grid), len(g_grid)), np.nan)
+    codes = []
+    for i,w in enumerate(wacc_grid):
+        row_codes = []
+        for j,g in enumerate(g_grid):
             result = compute_dcf('sens', fcf_base, growth_rates, w, w, g, cash, total_debt,
                                  diluted_shares, current_price, flow_type=flow_type, explicit_flows=explicit_flows)
-            matrix.loc[f"{w:.2%}",f"{g:.2%}"] = result.intrinsic_value if result.valid else np.nan
-
-    matrix.index.name = f"{FlowType(flow_type).rate_label} / g"
+            if result.valid:
+                vals[i,j] = result.intrinsic_value
+            row_codes.append(result.error_code.value if result.error_code else None)
+        codes.append(row_codes)
+    matrix = pd.DataFrame(vals,index=grid_labels(wacc_grid),columns=grid_labels(g_grid))
+    try:
+        matrix.index.name = f'{FlowType(flow_type).rate_label} / g'
+    except (ValueError, TypeError):
+        matrix.index.name = 'Tasa / g'
+    matrix.attrs['error_codes'] = codes
     return matrix
 
 
@@ -196,10 +306,10 @@ def build_comparison_table(results: List[DCFResult]) -> pd.DataFrame:
     for r in results:
         valid = r.valid
         rows.append({
-            'Modelo':r.model_name, 'Flujo':r.flow_type.value,
+            'Modelo':r.model_name, 'Flujo':r.flow_type.value if r.flow_type else 'N/D',
             'Ke':f'{r.ke:.2%}' if _finite(r.ke) and r.ke>0 else 'N/D',
             'WACC':f'{r.wacc:.2%}' if _finite(r.wacc) and r.wacc>0 else 'N/D',
-            'Tasa aplicada':f'{r.flow_type.rate_label} {r.discount_rate:.2%}' if _finite(r.discount_rate) else 'N/D',
+            'Tasa aplicada':f'{r.flow_type.rate_label} {r.discount_rate:.2%}' if r.flow_type and _finite(r.discount_rate) and r.discount_rate > 0 else 'N/D',
             'PV(flujos)':_fmt_scale(r.sum_pv_fcf) if valid else 'N/D',
             'PV(terminal)':_fmt_scale(r.pv_terminal_value) if valid else 'N/D',
             '% terminal / valor':f'{r.tv_pct_of_ev:.1f}%' if valid and _finite(r.tv_pct_of_ev) else 'N/D',
