@@ -5,6 +5,7 @@ from pathlib import Path
 
 import streamlit as st
 
+from market_quotes import render_market_quotes
 from mesa_report_ai import render_report_ai
 
 
@@ -83,4 +84,5 @@ def render_mesa() -> None:
     wrapper = _WRAPPER.replace("__MESA_ASSET__", asset, 1)
     st.caption("La Mesa usa sus propias fuentes y escenarios. No cambia los parámetros del valorador DCF.")
     render_report_ai()
+    render_market_quotes()
     st.iframe(wrapper, height=810, alt="Mesa de análisis de empresas")

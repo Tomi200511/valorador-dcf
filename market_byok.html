@@ -1,0 +1,89 @@
+<!doctype html><html lang="es"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://api.massive.com">
+<style>
+:root{color-scheme:light dark;font:15px/1.55 system-ui,sans-serif}*{box-sizing:border-box}body{margin:0;padding:5px;color:CanvasText;background:Canvas}form{display:grid;gap:11px;max-width:640px;margin:0 auto;border:1px solid #8887;padding:14px;border-radius:10px}p{margin:0}label{display:grid;gap:4px}input,select,button{font:inherit;color:CanvasText;background:Canvas;border:1px solid #888;border-radius:6px;padding:8px;width:100%;min-height:42px}input[type=checkbox]{width:auto;min-height:0}label.check{display:flex;align-items:flex-start;gap:8px}button{cursor:pointer;background:#396456;color:#fff}button:disabled{opacity:.6}button.secondary{background:Canvas;color:CanvasText}output{display:block;font-weight:600;overflow-wrap:anywhere}small{font-size:.92em}.buttons{display:flex;gap:7px;flex-wrap:wrap}.buttons button{flex:1;min-width:125px}.result{display:grid;gap:5px}h2{font-size:1.1em;margin:0}
+@media(max-width:430px){form{gap:8px;padding:11px}input,select,button{padding:6px;min-height:42px}.buttons button{min-width:110px}}
+</style></head><body>
+<form id="form" autocomplete="off">
+  <h2>Tu cotización privada de Massive</h2>
+  <p><small>Tu navegador envía la clave únicamente a api.massive.com para esta consulta. No pasa por Streamlit ni TradingView, no se guarda y el campo se borra al consultar.</small></p>
+  <label for="ticker">Ticker de EE. UU.<input id="ticker" maxlength="12" placeholder="AAPL" value="AAPL" required autocapitalize="characters" spellcheck="false"></label>
+  <label for="mode">Dato que quieres consultar<select id="mode"><option value="close">Último cierre publicado</option><option value="trade">Última operación disponible</option></select></label>
+  <label for="key">Tu clave de datos de Massive<input id="key" type="password" required maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <label for="own" class="check"><input type="checkbox" id="own" required><small>La clave es mía y consultaré estos datos para mi propio uso, según mi plan.</small></label>
+  <div class="buttons"><button id="submit" type="button">Consultar a Massive</button><button id="clear" class="secondary" type="button">Borrar</button></div>
+  <div class="result" aria-live="polite" aria-atomic="true"><output id="result"></output><small id="note"></small></div>
+</form>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const tickerPattern = /^[A-Z][A-Z0-9.\-]{0,11}$/;
+const keyPattern = /^[A-Za-z0-9_.\-]{16,128}$/;
+const base = 'https://api.massive.com';
+const formatter = new Intl.NumberFormat('es-ES', {style:'currency', currency:'USD', maximumFractionDigits:4});
+const nyDay = new Intl.DateTimeFormat('en-CA', {timeZone:'America/New_York', year:'numeric', month:'2-digit', day:'2-digit'});
+const nyTime = new Intl.DateTimeFormat('es-ES', {timeZone:'America/New_York', dateStyle:'medium', timeStyle:'long'});
+let active = null;
+function nyDate(d) {
+  const p = Object.fromEntries(nyDay.formatToParts(d).map(x => [x.type,x.value]));
+  return `${p.year}-${p.month}-${p.day}`;
+}
+function prior(day, n) { return new Date(Date.parse(day+'T00:00:00Z') - n*86400000).toISOString().slice(0,10); }
+function validPrice(x){ return typeof x === 'number' && Number.isFinite(x) && x > 0 && x < 1e9; }
+function maybeDate(t) { const d = new Date(t); return Number.isFinite(d.getTime()) ? d : null; }
+function set(result, note='') { $('result').textContent=result; $('note').textContent=note; }
+function reset() {
+  if (active) active.abort();
+  active=null; $('submit').disabled=false; $('key').value=''; $('own').checked=false; set('');
+}
+$('clear').addEventListener('click', reset);
+window.addEventListener('pagehide', reset);
+$('form').addEventListener('submit', event => event.preventDefault());
+$('form').addEventListener('keydown', event => {
+  if (event.key === 'Enter' && event.target instanceof HTMLInputElement && event.target.type !== 'checkbox') {
+    event.preventDefault();
+    $('submit').click();
+  }
+});
+$('submit').addEventListener('click', async () => {
+  if (active || !$('form').reportValidity() || !$('own').checked) return;
+  const ticker=$('ticker').value.trim().toUpperCase(), trade=$('mode').value==='trade';
+  let key=$('key').value.trim(); $('key').value='';
+  if (!tickerPattern.test(ticker) || !keyPattern.test(key)) { key='';set('Revisa el ticker o el formato de tu clave.');return; }
+  const today=nyDate(new Date()), end=prior(today,1), start=prior(end,13), symbol=encodeURIComponent(ticker);
+  const path=trade?`/v2/last/trade/${symbol}`:`/v2/aggs/ticker/${symbol}/range/1/day/${start}/${end}?adjusted=false&sort=desc&limit=20`;
+  const c=new AbortController(); active=c; $('submit').disabled=true;set('Consultando a Massive…');
+  const timer=setTimeout(() => c.abort(), 12000);
+  try {
+    const pending=fetch(base+path,{method:'GET',mode:'cors',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',headers:{'Authorization':'Bearer '+key, 'Accept':'application/json'},signal:c.signal});
+    key='';
+    const r=await pending;
+    if (active!==c) return;
+    if(r.status===401){set('Massive no aceptó esa clave.');return;}
+    if(r.status===403){set('Tu clave no tiene acceso a este dato.','Comprueba tu plan y sus permisos. Si pediste la última operación, también puedes probar el cierre diario.');return;}
+    if(r.status===429){set('Massive limitó temporalmente las consultas.','Prueba más tarde; no reintentamos automáticamente.');return;}
+    if(!r.ok){set('Massive no devolvió el dato solicitado.');return;}
+    const p=await r.json(); if(active!==c) return;
+    if(!p || !['OK','DELAYED'].includes(p.status)){set('No hay dato disponible para ese ticker con tu plan.');return;}
+    if(trade){
+      const x=p.results;
+      const d=x && Number.isFinite(x.t) ? maybeDate(Math.floor(x.t/1e6)) : null;
+      if(!x || x.T!==ticker || !d || !validPrice(x.p) || d.getTime()>Date.now()+60000 || d.getTime()<Date.now()-30*86400000){set('No se pudo verificar la última operación.');return;}
+      set(`${ticker} · última operación recibida: ${formatter.format(x.p)}`,`${nyTime.format(d)} (Nueva York). Puede llevar retraso, ser de otra sesión o de horario extendido según tu plan y el mercado. No es bid/ask.`);
+    }else{
+      if(p.ticker!==ticker || !Array.isArray(p.results)){set('No hay cierres diarios verificables para ese ticker.');return;}
+      const matches=p.results.flatMap(x => {
+        const d=x && Number.isFinite(x.t) ? maybeDate(x.t) : null;
+        if(!d || !validPrice(x.c)) return [];
+        const day=nyDate(d);return day>=start && day<=end ? [{day,close:x.c}] : [];
+      }).sort((a,b)=>b.day.localeCompare(a.day));
+      if(!matches.length){set('No hay cierres diarios verificables en las últimas dos semanas.');return;}
+      const x=matches[0];
+      if(matches.some(m=>m.day===x.day && m.close!==x.close)){set('Massive devolvió dos valores distintos para la misma sesión.');return;}
+      set(`${ticker} · último cierre diario publicado: ${formatter.format(x.close)}`,`Sesión del ${x.day} (Nueva York), sin ajustar. No se incluye la sesión de hoy; comprueba siempre la fecha.`);
+    }
+  } catch(_) { if(active===c) set('No se pudo conectar a Massive.','La clave no se ha guardado. Puedes volver al widget o introducir el precio manualmente.'); }
+  finally { key=''; clearTimeout(timer);if(active===c){active=null;$('submit').disabled=false;} }
+});
+</script></body></html>
