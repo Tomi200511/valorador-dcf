@@ -44,6 +44,19 @@ class SecNativeTests(unittest.TestCase):
         self.assertEqual(r['Resultados'][0][1],'R3.htm');self.assertEqual(r['Flujos de caja'][0][1],'R6.htm');self.assertFalse(r['Balance'])
         with self.assertRaises(ValueError): report_options(b'<!DOCTYPE element [<!ENTITY x "anything">]><FilingSummary/>')
 
+    def test_ifrs_cash_flow_depreciation_is_combined_not_partial(self):
+        f=self.filing
+        def fact(value):
+            return {'units':{'EUR':[dict(val=value,start='2025-01-01',end=f['end'],form=f['form'],accn=f['accession'],filed=f['filed'])]}}
+        tags={'Revenue':fact(100),'CostOfSales':fact(55),'ProfitLossFromOperatingActivities':fact(28),
+              'AdjustmentsForDepreciationAndAmortisationExpense':fact(8),'DepreciationExpense':fact(4)}
+        row=financial_series({'ifrs-full':tags},[f])[0]
+        self.assertEqual(row['ebitda'],36)
+        self.assertEqual(row['gross'],45)
+        self.assertEqual(row['gross_margin'],45)
+        tags.pop('AdjustmentsForDepreciationAndAmortisationExpense')
+        self.assertNotIn('ebitda',financial_series({'ifrs-full':tags},[f])[0])
+
     def test_exact_dates_units_and_scopes_for_growth_and_cash_flow(self):
         f=self.filing
         def p(v,**kwargs):

@@ -190,7 +190,7 @@ def _figure(years, keys, *, margin=False, bars=False, height=250):
     fig.update_layout(height=height,margin=dict(l=8,r=12,t=13,b=15),plot_bgcolor='#ffffff',paper_bgcolor='rgba(0,0,0,0)',
                       font=dict(color=_INK,size=12),legend=dict(orientation='h',y=-.25),showlegend=len(fig.data)>1,
                       separators=',.',xaxis=dict(type='category',tickangle=-35 if len(years)>6 else 0),
-                      yaxis=dict(title=units,gridcolor='#e7edf4',zerolinecolor='#c3cfdc'))
+                      yaxis=dict(title=units,gridcolor='#e7edf4',zerolinecolor='#c3cfdc',tickformat=',.0f' if not margin else '.0f'))
     return fig
 
 
@@ -251,7 +251,7 @@ def _financial(profile):
     with st.expander('Ver cifras comparables y definiciones'):
         selected=(('revenue','Ingresos'),('gross','Beneficio bruto'),('operating','Resultado operativo'),('ebitda','EBITDA calculado'),('net','Beneficio neto'),('assets','Activos'),('liabilities','Pasivos'),('equity','Patrimonio'),('cash','Efectivo'),('debt','Deuda total etiquetada'),('operating_cash','Flujo operativo'),('capex','Compras de inmovilizado'),('fcf','Flujo libre'))
         st.dataframe(pd.DataFrame({r['end']+' · '+(r['currency'] or 'moneda s/d'):[_FMT(r[k]/1e6) if finite(r.get(k)) else None for k,_ in selected] for r in series[:10]},index=[label for _,label in selected]),width='stretch')
-        st.caption('Importes en millones. EBITDA calculado = resultado operativo + depreciación/amortización de etiqueta conjunta. FCL = flujo operativo − compras de inmovilizado. Margen neto consolidado o, si falta, atribuible a la dominante. CAGR solo con diez intervalos, misma etiqueta, moneda, taxonomía y cierres consecutivos.')
+        st.caption('Importes en millones. EBITDA calculado = resultado operativo + depreciación/amortización de etiqueta conjunta. FCL = flujo operativo − compras de inmovilizado. Beneficio bruto publicado o ingresos menos coste de ventas, si ambos están identificados. Margen neto consolidado o, si falta, atribuible a la dominante. CAGR solo con diez intervalos, misma etiqueta, moneda, taxonomía y cierres consecutivos.')
 
 
 def _summary(issuer,profile):

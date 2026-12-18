@@ -296,12 +296,13 @@ def statement_table(root, name):
 _TAGS = {
     'revenue': ('RevenueFromContractWithCustomerExcludingAssessedTax','Revenues','SalesRevenueNet','RevenueFromContractWithCustomerIncludingAssessedTax','Revenue'),
     'gross': ('GrossProfit',),
+    'cost_of_sales': ('CostOfRevenue','CostOfGoodsAndServicesSold','CostOfSales'),
     'operating': ('OperatingIncomeLoss','ProfitLossFromOperatingActivities'),
     'net': ('ProfitLoss',),
     'parent_net': ('NetIncomeLoss','ProfitLossAttributableToOwnersOfParent'),
     'operating_cash': ('NetCashProvidedByUsedInOperatingActivities','CashFlowsFromUsedInOperatingActivities'),
     'capex': ('PaymentsToAcquirePropertyPlantAndEquipment','PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities'),
-    'depreciation': ('DepreciationDepletionAndAmortization','DepreciationAndAmortisationExpense'),
+    'depreciation': ('DepreciationDepletionAndAmortization','DepreciationAndAmortisationExpense','AdjustmentsForDepreciationAndAmortisationExpense'),
     'cash': ('CashAndCashEquivalentsAtCarryingValue','CashAndCashEquivalents'),
     'assets': ('Assets',),
     'liabilities': ('Liabilities',),
@@ -376,6 +377,9 @@ def financial_series(facts, filings):
             break
         def val(k):
             return row.get(k)
+        if not finite(val('gross')) and finite(val('revenue')) and finite(val('cost_of_sales')) and row['cost_of_sales']>=0:
+            row['gross'] = row['revenue']-row['cost_of_sales']
+            row['basis']['gross'] = ' - '.join(row['basis'][k] for k in ('revenue','cost_of_sales'))
         if finite(val('operating')) and finite(val('depreciation')) and row['depreciation']>=0:
             row['ebitda'] = row['operating']+row['depreciation']
             row['basis']['ebitda'] = ' + '.join(row['basis'][k] for k in ('operating','depreciation'))
