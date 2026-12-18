@@ -3,7 +3,7 @@ from base64 import b64decode
 from html.parser import HTMLParser
 import unittest
 
-from market_quotes import _BYOK, _isolated, _widget
+from market_quotes import _ASSETS, _BYOK, _MARKET_MAPS, _heatmap, _isolated, _widget
 
 
 class Frame(HTMLParser):
@@ -23,6 +23,23 @@ class TestMarketQuotes(unittest.TestCase):
         for exchange, symbol in [('OTC', 'AAPL'), ('NASDAQ', '<img>'), ('NASDAQ', 'AAPL/../../'), ('NASDAQ', 'AAPL&url=x')]:
             with self.assertRaises(ValueError):
                 _widget(exchange, symbol)
+
+    def test_preset_symbols_and_historical_yield(self):
+        for group, options in _ASSETS.items():
+            for exchange, ticker in options.values():
+                self.assertIn(f'{exchange}:{ticker}|1D', _widget(exchange, ticker))
+        self.assertIn('Rendimiento de IRLTLT01ESM156N', _widget('FRED','IRLTLT01ESM156N'))
+        with self.assertRaises(ValueError):
+            _widget('FRED', 'NOT_AN_APPROVED_PRESET')
+
+    def test_maps_use_only_curated_widgets_with_attribution(self):
+        for key, script in zip(_MARKET_MAPS, ('stock-heatmap', 'crypto-coins-heatmap', 'forex-cross-rates'), strict=True):
+            markup = _heatmap(key)
+            self.assertIn(f'embed-widget-{script}.js', markup)
+            self.assertIn('por TradingView', markup)
+            self.assertNotIn('api.massive.com', markup)
+        with self.assertRaises(ValueError):
+            _heatmap('Unknown')
 
     def test_vendor_document_isolated(self):
         t = Frame()
