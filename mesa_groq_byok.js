@@ -53,8 +53,7 @@ function render(plan){
     if(m.block&&block!==m.block){block=m.block;elt(output,'h2',block,'block-heading');}
     const section=elt(output,'section',undefined,'panel');elt(section,mode==='report'?'h3':'h2',m.title);
     const ids=plan[part], kinds=new Set(['resultados','balance','caja']);
-    const first=data.claims[ids[0]]?.signal;
-    const table=part===first&&kinds.has(first)?ids.filter(id=>data.claims[id]?.signal===first):[];
+    const table=kinds.has(part)?ids.filter(id=>data.claims[id]?.signal===part):[];
     if(table.length)statement(section,table);
     for(const id of ids)if(!table.includes(id))item(section,id);
   }

@@ -15,6 +15,7 @@ REPORT_CARDS = {
     'resumen': 'Resumen', 'negocio': 'Modelo de negocio', 'industria': 'Comparables',
     'riesgos': 'Riesgos', 'contexto': 'Contexto reciente', 'beneficios': 'Calidad del negocio',
     'crecimiento': 'Evolución financiera', 'escenarios': 'Escenarios e informe', 'conclusion': 'Documentos',
+    'caja': 'Estados SEC',
 }
 
 
@@ -27,19 +28,52 @@ def report_with_review(packet, cik, cutoff):
     hosts = set(packet['sourceHosts'])
     for section, view in REPORT_CARDS.items():
         section_data = packet['modes']['report'][section]
-        result = card(cik, view, cutoff)
-        if not result:
-            continue
-        title, evidence, reading, period, refs = result
-        for sid, (label, published, url) in refs.items():
-            packet['sources'][sid] = dict(label=label, published=published, url=url)
-            hosts.add(urlsplit(url).hostname)
-        narrative = 'review_' + section
-        packet['claims'][narrative] = {'info': title + '. ' + evidence, 'class': 'Lectura documentada', 'period': period, 'source': list(refs)}
-        followup = narrative + '_signal'
-        packet['claims'][followup] = {'info': reading, 'class': 'Interpretación y qué seguir', 'period': period, 'source': list(refs)}
-        section_data['required'][:0] = [narrative, followup]
-        section_data['allowed'][:0] = [narrative, followup]
+        prepared = reviewed_reading(cik, view, cutoff)
+        if prepared:
+            wanted = []
+            for n, claim in enumerate(prepared.claims, 1):
+                refs = []
+                for ref in claim.refs:
+                    source = REVIEW_SOURCES[ref]
+                    sid = 'researched_' + ref
+                    packet['sources'][sid] = dict(label=source.label,published=source.published,url=source.url)
+                    hosts.add(urlsplit(source.url).hostname)
+                    refs.append(sid)
+                cid = f'review_{section}_{n}'
+                packet['claims'][cid] = {'info': claim.title + '. ' + claim.text, 'class': KINDS[claim.kind],
+                                         'period': claim.period, 'source': refs}
+                wanted.append(cid)
+            narrative = 'review_' + section
+            refs = list(dict.fromkeys(ref for key in wanted for ref in packet['claims'][key]['source']))
+            intro = {'info': prepared.title + '. ' + prepared.lead, 'class': 'Lectura documentada',
+                     'period': 'Consulta al ' + cutoff.isoformat(), 'source': refs}
+            packet['claims'][narrative] = intro
+            followup = narrative + '_signal'
+            crossed_gap = prepared.gap
+            covered = {'industria': {'nd_competencia'}, 'riesgos': {'nd_riesgo'}}.get(section, set())
+            if section == 'contexto' and 'external_consensus_nd' in section_data['required']:
+                crossed_gap = ''  # Retain the existing detailed N/D disclaimer once.
+            for key in ('required','allowed'):
+                section_data[key] = [cid for cid in section_data[key] if cid not in covered]
+            watch = 'Qué seguir: ' + prepared.watch + (' ' + crossed_gap if crossed_gap else '')
+            packet['claims'][followup] = {'info': watch, 'class': 'Interpretación y qué seguir',
+                                          'period': 'Consulta al ' + cutoff.isoformat(), 'source': refs}
+            added = [narrative,*wanted,followup]
+        else:
+            result = card(cik, view, cutoff)
+            if not result:
+                continue
+            title, evidence, interpretation, period, refs = result
+            for sid, (label, published, url) in refs.items():
+                packet['sources'][sid] = dict(label=label, published=published, url=url)
+                hosts.add(urlsplit(url).hostname)
+            narrative = 'review_' + section
+            packet['claims'][narrative] = {'info': title + '. ' + evidence, 'class': 'Lectura documentada', 'period': period, 'source': list(refs)}
+            followup = narrative + '_signal'
+            packet['claims'][followup] = {'info': interpretation, 'class': 'Interpretación y qué seguir', 'period': period, 'source': list(refs)}
+            added = [narrative,followup]
+        section_data['required'][:0] = added
+        section_data['allowed'][:0] = added
     packet['sourceHosts'] = sorted(hosts)
     return packet
 
@@ -51,7 +85,7 @@ def render_overview(profile, section, cutoff):
     detailed = reviewed_reading(cik, section, cutoff)
     result = card(cik, section, cutoff)
     with st.container(border=True, key='mn_review'):
-        st.caption(f'ANÁLISIS PREPARADO · {cutoff:%d/%m/%Y} · Piloto Apple y Ferrari')
+        st.caption(f'ANÁLISIS PREPARADO · Corte de consulta {cutoff:%d/%m/%Y} · Fuentes fechadas')
         if detailed:
             _render_reading(detailed)
             if section == 'Modelo de negocio' and (data := mix(cik, cutoff)):

@@ -15,6 +15,7 @@ from mesa_ai_evidence import PANEL_MODES
 from mesa_ai_view import render_desk_ai, render_external_context, render_prepared_report
 from mesa_basic_ratios_view import render_basic_ratios
 from mesa_dossier import DOSSIER
+from mesa_research import reading as reviewed_reading
 from mesa_dossier_view import current_cutoff, render_overview
 from finance_ai_help import render_finance_help
 from mesa_scenario import render_scenario
@@ -401,7 +402,12 @@ def render_native_mesa(legacy, market_tools, report_tools):
                 st.write('Todos los enlaces abren la publicación original. Para leer las tablas dentro de la ficha, abre «Estados SEC».')
                 st.link_button('Abrir expediente completo en la SEC',f'{SEC}/edgar/browse/?CIK={int(profile["cik"])}')
             _doc_list(profile,5 if section=='Contexto reciente' else 20)
-            if section=='Contexto reciente':render_external_context(profile)
+            if section=='Contexto reciente':
+                if reviewed_reading(profile['cik'],section,cut):
+                    with st.expander('Más referencias de prensa y análisis'):
+                        render_external_context(profile)
+                else:
+                    render_external_context(profile)
         else: _linked_sections(section,profile)
         if section in PANEL_MODES:
             render_desk_ai(profile,PANEL_MODES[section], own_only=prepared)

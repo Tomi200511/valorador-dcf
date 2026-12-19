@@ -117,7 +117,7 @@ def _prepared_markup(packet):
 
 def render_prepared_report(profile, cutoff):
     st.subheader('Informe de inversión preparado')
-    st.caption('Sin clave ni consultas al abrirlo. Lectura revisada y cuentas de la SEC, separadas del simulador manual. Los datos no verificables figuran como N/D.')
+    st.caption('Sin clave ni gasto de cuota de IA al abrirlo. Lectura revisada y cuentas SEC, separadas del simulador manual. Los datos no verificables figuran como N/D.')
     filings=[f for f in profile.get('annual',[]) if f.get('filed','')<=cutoff.isoformat()][:10]
     rows=[]; raw=None
     if filings:

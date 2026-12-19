@@ -146,6 +146,10 @@ REPORT_REDIS_TOKEN = "<token REST de escritura>"
 
 No pegues claves en mensajes, archivos públicos, commits o capturas. Para desactivar la función pon `REPORT_AI_ENABLED = false`. El almacén guarda durante 24 horas solo selecciones validadas de hechos públicos; también lleva los límites (dos informes nuevos por sesión y día UTC, veinte nuevos al día en toda la app, y quinientos al mes). Una respuesta en caché no consume otra llamada. Un intento que falla cuenta en el límite; no se repite ni se cambia de proveedor automáticamente. Si falta una clave, se alcanza el límite, fallan las fuentes o el modelo no devuelve una selección válida, el informe manual sigue disponible.
 
+### Lecturas preparadas de Apple y Ferrari
+
+Los diez apartados distinguen cifras publicadas, explicaciones o guía de la dirección, prensa, análisis individual y estudios con apoyo del emisor. Cada cifra va con periodo y enlace; la falta de un consenso verificable se indica como N/D. El contexto reciente pierde vigencia tras 90 días, mientras que las cuentas históricas conservan su fecha. El informe preparado reutiliza las lecturas revisadas y el paquete de cuentas públicas; su presentación se guarda en caché. No contacta con un proveedor de IA al abrirlo. El informe manual, el simulador y el DCF siguen independientes.
+
 ### Cobertura de las secciones de investigación
 
 - **Bonos y deuda:** en «Ratios y comparables», el botón de la nota contrasta importes, tipos y vencimientos del 10-K anual. Lee formatos compatibles y deja N/D cuando el documento no permite conciliar el dato. No es el rendimiento de mercado ni el coste de refinanciar.

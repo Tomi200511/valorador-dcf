@@ -92,6 +92,112 @@ CONTENT = {
 }
 
 
+SOURCES.update({
+    'apple_cf': Source('SEC · flujo de caja de Apple','2026-11-03','https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/R8.htm','Apple'),
+    'apple_eu': Source('Apple · condiciones para apps en la UE','2026-08-18','https://www.apple.com/newsroom/2026/08/apple-announces-changes-for-apps-in-the-european-union/','Apple'),
+    'samsung_q3': Source('Samsung · comunicado Q3','2026-10-29','https://news.samsung.com/global/samsung-electronics-announces-third-quarter-2026-results','Samsung'),
+    'race_interim': Source('Ferrari · informe intermedio SEC','2026-11-03','https://www.sec.gov/Archives/edgar/data/1648416/000162828026069195/ferrarinvinterimreport-093.htm','Ferrari'),
+    'race_cf': Source('SEC · flujo de caja de Ferrari','2026-02-19','https://www.sec.gov/Archives/edgar/data/1648416/000164841626000024/R6.htm','Ferrari'),
+    'race_debt': Source('SEC · nota de deuda de Ferrari','2026-02-19','https://www.sec.gov/Archives/edgar/data/1648416/000164841626000024/R31.htm','Ferrari'),
+    'porsche': Source('Porsche AG · nueve meses 2026','2026-10-27','https://newsroom.porsche.com/en/2026/company/porsche-financial-figures-q3-2026-43487.html','Porsche AG'),
+    'race_sole': Source('Il Sole 24 Ore · resultados Q3','2026-11-03','https://en.ilsole24ore.com/art/ferrari-13-per-cent-431-million-profit-in-the-third-quarter-7-per-cent-1896-million-revenue-AJ6hu32B','Il Sole 24 Ore'),
+    'ec_dma': Source('Comisión Europea · decisión DMA','2025-04-23','https://digital-markets-act.ec.europa.eu/commission-finds-apple-and-meta-breach-digital-markets-act-2025-04-23_en','Comisión Europea'),
+})
+
+for _issuer, _views in {
+    320193: {
+        'Evolución financiera':Reading('De dónde vino el crecimiento, y cuánto pasó a beneficio',
+            'Se distingue un ejercicio completo de un trimestre. Los dos cierres permiten medir el salto, no extrapolarlo.',(
+            c('reported','Ingresos, resultado operativo y contribución de iPhone','FY2025 → FY2026 completos · USD','Las ventas pasaron de 416.161 a 478.834 M USD y el resultado operativo de 133.050 a 158.063 M USD. El incremento de iPhone fue de 44.512 M USD, el mayor entre las categorías y aproximadamente el 71% del aumento de ventas del grupo.','apple_fy','apple_tables'),
+            c('analyst','Separar el trimestre del año','Q4 FY2026 · nota del 12/11/2026','Morningstar advierte que memoria y suministro complican la lectura de los márgenes futuros. El margen bruto trimestral publicado del 47,9% incluyó cerca de un punto de devolución arancelaria; no se replica en los ejercicios siguientes por defecto.','apple_q4','apple_ms')),
+            'Contrasta ventas, margen operativo y caja del mismo ejercicio; vigila si siguen creciendo juntos sin ayudas puntuales.'),
+        'Estados SEC':Reading('Del resultado al efectivo, sin confundir saldos con flujos',
+            'Usa Resultados y Flujos para el periodo, y Balance para el cierre. Las tablas literales de la SEC permanecen disponibles más abajo.',(
+            c('reported','Rastrear tres partidas en el mismo ejercicio','10-K FY2026 · cierre 26/09/2026','Apple publicó beneficio neto de 132.175 M USD, flujo de explotación de 145.097 M USD y compras de inmovilizado material de 9.041 M USD. La diferencia de flujo y compras, 136.056 M USD, es descriptiva; no es FCFF ni FCFE de forma automática.','apple_fy','apple_cf'),
+            c('method','Balance: liquidez no significa caja excedentaria','Cierre 26/09/2026','Separa efectivo, valores negociables corrientes y no corrientes. No sumes la misma inversión dos veces al comparar liquidez con deuda. Para interpretar las cifras, usa este 10-K, no el comunicado trimestral ni una noticia.','apple_fy')),
+            'En Estados SEC selecciona el mismo ejercicio, y abre la nota original si una partida no coincide o faltan datos.'),
+        'Calidad del negocio':Reading('El margen de Servicios no es caja libre',
+            'Para juzgar la calidad, interesa qué convierte margen en caja, cuánto capital exige y si la mejora se repite.',(
+            c('reported','Dos márgenes y una reconciliación','FY2026 completo · USD','Margen bruto calculado: 76,2% en Servicios y 39,3% en Productos. El flujo de explotación, 145.097 M USD, supera al beneficio neto de 132.175 M USD; la conciliación incluye partidas no monetarias y cambios de circulante. No es flujo libre después de toda inversión.','apple_fy','apple_cf','apple_tables'),
+            c('analyst','Qué puede cambiar la lectura','William Kerwin, 12/11/2026','Morningstar plantea que el coste y la disponibilidad de componentes podrían presionar la rentabilidad. No sustituye las series históricas de márgenes y caja ni permite atribuir al trimestre un coste futuro.','apple_ms')),
+            'Compara conversión de caja, inventario, proveedores y remuneración en acciones durante varios cierres.','ROIC normalizado comparable: N/D.'),
+        'Comparables':Reading('Samsung sirve para comparar móviles, no grupos enteros',
+            'La unidad de comparación cambia la conclusión. Un envío es una unidad; el margen es una relación entre ventas y costes; y un múltiplo necesita bases comparables.',(
+            c('sector','Cuota con la misma metodología','IDC · Q3 natural de 2026, datos finales','IDC mide envíos nuevos de marca, no ventas al consumidor ni ingresos. Usa su tabla única para contrastar Apple y Samsung, sin mezclar las cifras preliminares de otro proveedor.','idc'),
+            c('reported','El grupo comparable también tiene otros negocios','Apple FY2026 y Samsung Q3 natural 2026 · comparación cualitativa','Apple combina Productos y Servicios; Samsung incluye semiconductores y otros negocios además de móviles. Los márgenes consolidados no son márgenes de teléfonos y sus periodos y monedas no están homologados aquí.','apple_fy','samsung_q3')),
+            'Usa la comparación de envíos solo para teléfonos y los ratios de la ficha solo con ejercicios y definiciones alineados.','Múltiplo comparable de teléfonos: N/D.'),
+        'Riesgos':Reading('Suministro, aranceles y reglas del App Store',
+            'Los riesgos afectan a líneas distintas: el coste de fabricar el dispositivo y las condiciones para monetizar los servicios no son lo mismo.',(
+            c('reported','Dependencia y sensibilidad en Productos','10-K FY2026 y Q4 FY2026','Apple declara dependencias de fabricantes externos y de proveedores únicos o limitados para ciertos componentes. El reembolso arancelario favoreció en torno a un punto el margen bruto trimestral; no es un beneficio permanente.','apple_fy','apple_q4'),
+            c('analyst','Memoria como riesgo, no efecto medido','12/11/2026','Morningstar relaciona la oferta de memoria con el coste y la disponibilidad de productos. Es una lectura del analista, no una cuantificación del efecto futuro.','apple_ms'),
+            c('regulator','Qué dijo el regulador','Decisión de la Comisión Europea de 23/04/2025','La Comisión determinó que Apple incumplió la obligación de permitir que los desarrolladores dirigieran a los usuarios a ofertas alternativas. Es el contenido de la decisión publicada en 2025, no un estado actualizado del expediente.','ec_dma'),
+            c('management','Condiciones de distribución en la UE','Actualización publicada por Apple el 18/08/2026','Apple anunció cambios para las apps distribuidas en la UE. La comunicación es la postura y documentación del emisor; no acredita que concluya un procedimiento ni cuantifica impacto sobre ingresos o comisiones.','apple_eu')),
+            'Sigue el margen bruto de Productos sin efectos puntuales y la aplicación efectiva de cambios de distribución.','Impacto futuro de componentes, aranceles y cambios del App Store: N/D.'),
+        'Contexto reciente':Reading('Qué fue noticia y qué quedó sin resolver',
+            'La actualidad de la ficha no es un feed de precios. Estas referencias explican el cierre de septiembre y cuándo se publicaron.',(
+            c('reported','Resultados publicados','Q4 FY2026 · 02/11/2026','Apple publicó 114.477 M USD de ingresos y 31.573 M USD de Servicios. El crecimiento del trimestre no es el crecimiento de todo el FY.','apple_q4','apple_tables',fresh=90),
+            c('press','Cómo se leyó el resultado','02/11/2026 · Associated Press','AP informó que las ventas batieron expectativas al cubrir los primeros resultados presentados con John Ternus. La noticia no permite reconstruir una serie de consenso.','apple_ap',fresh=90),
+            c('analyst','Riesgo que sigue abierto','12/11/2026','Morningstar centró su análisis en memoria y márgenes; es la opinión de un analista.','apple_ms',fresh=90)),
+            'Cuando se publique el siguiente cierre, revisa ingresos de Servicios y margen sin reembolsos puntuales.','Consenso de analistas: N/D.'),
+        'Documentos':Reading('La fuente correcta depende de la pregunta',
+            'El 10-K, el comunicado y una nota externa pueden coincidir sin medir lo mismo ni tener la misma autoridad.',(
+            c('method','10-K para cuentas anuales y riesgos','FY2026 · 10-K publicado 03/11/2026','Busca actividad y riesgos en el 10-K y las partidas concretas en sus estados. Para el efectivo, el estado SEC permite contrastar con el comunicado del emisor. Dos versiones de Apple no son dos fuentes independientes.','apple_fy','apple_cf','apple_q4'),
+            c('sponsored','Metodología externa para ecosistema','Año natural 2025 · estudio publicado 04/06/2026','El estudio de Analysis Group, con apoyo de Apple, sirve para entender qué cuenta como transacción facilitada. No reemplaza la línea de Servicios de la cuenta anual.','analysis_group','apple_fy')),
+            'Registra siempre periodo, unidad y fecha de publicación; no cites un informe anual como si cubriera resultados de otro trimestre.'),
+        'Escenarios e informe':Reading('Una sensibilidad no es una estimación de Apple',
+            'El informe preparado resume evidencia fechada. El simulador conserva sus propios supuestos y no mueve el DCF.',(
+            c('reported','El denominador tiene dos usos distintos','FY2026 y portada del 10-K · USD','El BPA anual se calcula con acciones medias del ejercicio. El conteo de portada está fechado y sirve para otra pregunta. Si pruebas un cambio hipotético de beneficio con acciones medias constantes, no estás calculando acciones en circulación ni dilución puntual.','apple_fy','apple_tables'),
+            c('analyst','Condición que puedes poner a prueba','Nota del 12/11/2026','La lectura sobre presión de memoria sirve para plantear una sensibilidad de márgenes, no para copiar un objetivo bursátil ni inferir un consenso.','apple_ms')),
+            'Separa un caso con margen presionado de tu caso base y escribe el supuesto antes de comparar.','Proyección propia de Apple y consenso homogéneo: N/D.'),
+    },
+    1648416: {
+        'Evolución financiera':Reading('El avance de Ferrari no se explica contando coches',
+            'Separa el ejercicio auditado, el trimestre y los nueve meses antes de explicar la evolución.',(
+            c('reported','Cierres y comparaciones válidas','FY2025 y Q3 2026 · EUR','Ventas anuales FY2025 de 7.146 M EUR. En Q3 2026 fueron 1.896 M EUR frente a 1.766 M EUR, y el margen EBIT subió de 28,4% a 29,7%. No anualices el trimestre ni lo compares directamente con FY2025.','race_fy','race_interim','race_q3'),
+            c('analyst','La mezcla no es una tendencia garantizada','Nota del 03/11/2026','Morningstar distingue el aporte de personalizaciones y series especiales de lo que puede sostener la gama habitual. Es una interpretación de Rella Suskin.','race_ms')),
+            'Vigila si las mejoras de ingresos y margen persisten tras el cambio de modelos y separa moneda declarada de crecimiento a tipo constante.'),
+        'Estados SEC':Reading('La caja industrial no es la caja de todo Ferrari',
+            'Para conciliar un importe, usa la línea original, la misma unidad y el mismo perímetro.',(
+            c('reported','Cuentas IFRS y nota de deuda','20-F FY2025 · cierre 31/12/2025','El estado anual distingue compras de inmovilizado material e inversión en intangibles. La nota de deuda incluye arrendamientos dentro del total; no añadas ese pasivo otra vez.','race_fy','race_cf','race_debt'),
+            c('method','Dos flujos libres para dos perímetros','Q3 2026 no auditado · EUR','Ferrari publicó 511 M EUR de flujo libre consolidado y 567 M EUR industrial, conciliados en su comunicado. Para auditar las cuentas, abre los estados intermedios; no compares deuda consolidada con caja industrial como si fueran el mismo perímetro.','race_q3','race_interim')),
+            'Abre los estados IFRS para la línea original y consulta la conciliación antes de usar cualquier medida industrial.'),
+        'Calidad del negocio':Reading('El circulante también puede impulsar la caja',
+            'La calidad del negocio no se deduce de un solo trimestre de caja récord. Importan persistencia, mezcla e inversión.',(
+            c('reported','Margen y caja no cuentan lo mismo','Q3 2026 · cierre 30/09/2026','Ferrari publicó un margen EBIT del 29,7% y flujo libre industrial de 567 M EUR, frente a 396 M EUR en el comparable reexpresado. El comunicado indica el ajuste del comparativo y concilia perímetro industrial y consolidado.','race_q3','race_interim'),
+            c('management','Factores que explicó la dirección','Q3 2026 · publicado 03/11/2026','Ferrari atribuye parte de la caja industrial a rentabilidad y circulante favorable, compensados en parte por inversión. No todo el avance es un cambio permanente de rentabilidad.','race_q3')),
+            'Cruza margen operativo, circulante e inversión material e intangible a lo largo de varios cierres.','ROIC normalizado comparable: N/D.'),
+        'Comparables':Reading('Ferrari y Porsche: el volumen y la mezcla no se leen igual',
+            'Los dos fabricantes ofrecen un contraste de estrategia, pero difieren en escala, gama y financiación.',(
+            c('reported','Mismo periodo, perímetros y mezcla distintos','Nueve meses a 30/09/2026 · EUR','Ferrari publicó margen EBIT de 30,2%; Porsche AG publicó rentabilidad operativa sobre ventas del grupo de 6,9%. Son métricas de grupo de sus respectivas fuentes. No es una comparación de un modelo, de precio por coche ni de múltiplo.','race_q3','porsche'),
+            c('management','Porsche identificó efectos no repetibles','Porsche AG, comunicado de 27/10/2026','Porsche relacionó su mejora con precios y mezcla, y señaló costes de realineamiento en el año comparable y efectos de desinversiones en la caja. Distingue esos factores de la marcha del negocio.','porsche')),
+            'Compara márgenes solo con definiciones y periodos alineados; revisa el alcance de servicios financieros y las partidas puntuales.','Múltiplos homologados y cuota en un segmento común: N/D.'),
+        'Riesgos':Reading('Transición de gama, inversión y aceptación del eléctrico',
+            'La fortaleza de marca no elimina el riesgo de calendario, coste o demanda. Los pedidos no son ventas reconocidas.',(
+            c('reported','Qué identifica el 20-F','FY2025, publicado 19/02/2026','Ferrari identifica aceptación de nuevos modelos, competencia tecnológica, exposición cambiaria y capacidad de mantener el atractivo de marca. No los transformes en un impacto numérico no publicado.','race_fy'),
+            c('press','Cómo se interpretó el arranque del Luce','Reuters, 03/11/2026','Reuters informó de comentarios de Ferrari sobre la demanda inicial del Luce. Eso no certifica entregas, margen o tasas de conversión de la cartera.','race_reuters'),
+            c('guide','El horizonte 2030 es un plan','Plan de dirección publicado 09/10/2025','La dirección presentó objetivos para 2030 y una estrategia con varias tecnologías de propulsión, no una mezcla de ventas ya lograda.','race_plan')),
+            'Sigue entregas de nuevos modelos, inversión y margen de varios cierres; no tomes una cartera de pedidos como ingreso.','Efecto cuantificado conjunto sobre margen y caja: N/D.'),
+        'Contexto reciente':Reading('El resultado de septiembre y la guía no son lo mismo',
+            'El resultado describe lo ocurrido; la guía es lo que esperaba la dirección al publicar. Se mantienen etiquetas y fechas separadas.',(
+            c('reported','Lo publicado','Q3 2026 · 03/11/2026','Ingresos de 1.896 M EUR y EBIT de 563 M EUR. El informe intermedio especifica que los estados trimestrales no están auditados.','race_q3','race_interim',fresh=90),
+            c('guide','Revisión de la dirección','Guía FY2026 publicada el 03/11/2026','Ferrari elevó su guía de ingresos de aproximadamente 7.600 a 7.650 M EUR; citó personalizaciones, mejor mezcla y un efecto cambiario menos adverso que el previsto. No es el resultado del año.','race_q3',fresh=90),
+            c('press','Cobertura independiente','03/11/2026 · CNBC e Il Sole 24 Ore','La prensa cubrió la mejora de la guía y los resultados. CNBC señaló la caída de entregas acumuladas frente al año anterior. Ninguna noticia sustituye el dato del cierre anual.','race_cnbc','race_sole',fresh=90)),
+            'Al publicarse el año, compara contra la guía vigente de la dirección y explica cualquier diferencia de mezcla o moneda.','Consenso de analistas: N/D.'),
+        'Documentos':Reading('Qué documento usar para comprobar cada cifra',
+            'El archivo de la SEC, el comunicado de resultados y el plan estratégico resuelven preguntas distintas.',(
+            c('method','Estándar anual y notas de balance','20-F FY2025 · 19/02/2026','Para flujos, deuda y arrendamientos usa el 20-F y sus notas. La nota de deuda indica qué arrendamientos ya están incluidos.','race_fy','race_debt'),
+            c('method','Estado intermedio, comunicado y objetivos','Q3 2026 no auditado / plan 2030','El informe intermedio aporta estados y notas IFRS; el comunicado explica guía y conciliaciones industriales. Dos documentos del mismo emisor no equivalen a dos confirmaciones independientes. El plan 2030 es prospectivo.','race_interim','race_q3','race_plan')),
+            'Cita el documento de la fecha y base exactas: año, tres meses o acumulado, y EUR nominal o constantes.'),
+        'Escenarios e informe':Reading('El escenario depende de los supuestos, no del titular',
+            'La ficha explica el modelo; el informe preparado y el simulador manual siguen separados entre sí y del DCF.',(
+            c('guide','No traslades una guía a un precio objetivo','Guía FY2026 publicada 03/11/2026','La guía de Ferrari es prospectiva y no un resultado publicado. En un escenario, cambios de mezcla, volúmenes o márgenes son hipótesis independientes, no un pronóstico del emisor.','race_q3','race_plan'),
+            c('method','Cuándo se puede hablar de BPA','FY2025 y Q3 2026 · EUR','Usa beneficio y acciones medias diluidas del mismo periodo para ilustrar un cambio hipotético de BPA. Ese denominador no mide acciones actuales; no convierte el ejercicio en valoración por acción.','race_fy','race_interim')),
+            'Compara un caso con menor contribución de series especiales y otro con inversión superior, sin presentar ninguno como señal de compra.','Proyección de BPA homologada y valoración de consenso: N/D.'),
+    },
+}.items():
+    CONTENT[_issuer].update(_views)
+
+
 def _source_ok(source: Source):
     u = urlsplit(source.url)
     return u.scheme == 'https' and bool(u.hostname) and not (u.username or u.password or u.port)

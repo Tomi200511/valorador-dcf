@@ -37,3 +37,23 @@ def test_render_overview_uses_reviewed_package_and_preserves_generic_fallback():
         render.assert_called_once_with(CONTENT[320193]['Resumen'])
         render_overview({'cik':320193},'Resumen',date(2025,1,1))
         st.info.assert_called_once()
+
+
+def test_each_native_section_is_extended_and_report_retains_21_blocks():
+    from mesa_native import _SECTIONS
+    from mesa_ai_evidence import build_packet
+    from mesa_ai_view import _prepared_markup
+    from mesa_dossier_view import REPORT_CARDS, report_with_review
+    assert set(REPORT_CARDS.values()) == set(_SECTIONS)
+    for cik, sections in CONTENT.items():
+        assert set(sections) == set(_SECTIONS)
+        p = report_with_review(build_packet({'cik':cik},cutoff=CUT,mode='report'),cik,CUT)
+        assert len(p['modes']['report'])==21
+        for k,section in REPORT_CARDS.items():
+            ids=p['modes']['report'][k]['required']
+            assert f'review_{k}_1' in ids and f'review_{k}_signal' in ids
+            for cid in ids:
+                assert set(p['claims'][cid]['source']) <= set(p['sources'])
+        assert any(x in _prepared_markup(p) for x in ('connect-src &#x27;none&#x27;', 'connect-src &amp;#x27;none&amp;#x27;'))
+        assert reading(cik,'Contexto reciente',date(2027,4,1)) is None
+        assert reading(cik,'Estados SEC',date(2027,4,1)) is not None
