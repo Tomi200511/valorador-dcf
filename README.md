@@ -44,11 +44,13 @@ El motor DCF no rellena automáticamente el precio ni reutiliza un índice de pa
 
 Elige el tipo de flujo y facilita una base en millones USD para los cinco años de crecimiento, o introduce los cinco flujos directamente. El histórico SEC de CFO − CapEx se sigue mostrando, pero no se pasa automáticamente a la valoración: sin reconciliar intereses y financiación no es indistintamente FCFF o FCFE.
 
-- **FCFF empresarial**: descuenta al WACC, obtiene Enterprise Value y aplica el puente provisional de caja y deuda para llegar a Equity Value. Una base posible es EBIT × (1 − T) + D&A − CapEx − variación del circulante operativo.
+- **FCFF empresarial**: descuenta al WACC, obtiene Enterprise Value y requiere conciliar el puente de caja excedentaria, deuda y otras partidas antes de mostrar Equity Value. Una base posible es EBIT × (1 − T) + D&A − CapEx − variación del circulante operativo.
 - **FCFE del accionista**: descuenta al coste del capital propio (Ke), obtiene Equity Value y no vuelve a aplicar caja o deuda. Una conciliación desde CFO solo es apropiada si su clasificación contable es compatible y se incluye la financiación neta.
 - **Gordon**: el flujo terminal debe ser positivo, y la tasa debe ser positiva y mayor que g. Un flujo inicial negativo no se vuelve positivo por multiplicación. Si hay recuperación justificada, puedes escribir cinco flujos explícitos. La tabla y matriz 7 × 7 usan los mismos criterios; las combinaciones no válidas no dan un precio.
 
-Esta etapa valida la consistencia matemática y el emparejamiento de flujo/tasa. La automatización de bases FCFF/FCFE, el corte común de todas las cifras, la reconciliación completa de caja/deuda y la dilución a fecha siguen pendientes. Si no se modifica la cifra de acciones, el valor usa el promedio diluido anual de SEC como aproximación, no acciones diluidas actuales. El simulador de beneficios, dividendos y múltiplo de salida de la Mesa no cambia.
+La app no usa el promedio diluido del BPA como denominador. Para calcular por acción, aporta un conteo diluido puntual con fecha o selecciona explícitamente un conteo provisional disponible y acepta su alcance. En FCFF, el patrimonio queda en N/D mientras no se concilie el puente; el EV puede estar disponible. El simulador de beneficios, dividendos y múltiplo de salida de la Mesa no cambia.
+
+**Ejemplo didáctico reproducible (AAPL, sin cotización ni CSV):** elige FCFF empresarial, activa «Introducir los cinco flujos directamente» e introduce `100000` (millones USD) en cada año. Deja la base vacía, pon WACC manual de 9 % y g perpetuo de 2,5 %. El EV es 1.413.856,93 millones USD. El patrimonio y el valor por acción quedan en N/D sin el puente. Los flujos son supuestos, no cifras publicadas ni una valoración de Apple.
 
 ## Notas Técnicas
 

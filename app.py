@@ -650,6 +650,18 @@ with dcf_page:
         manual_rate_pct = st.number_input(f'{flow_type.rate_label} manual (%)', min_value=0.1, max_value=50.0,
                                           value=None, step=0.1, key=f'dcf_manual_rate_{ticker_input}_{flow_type.value}',
                                           help='Supuesto del usuario. No es un resultado de las regresiones.')
+        with st.expander('Ejemplo reproducible · Apple (AAPL)', expanded=False):
+            st.markdown(
+                '**Ejercicio didáctico, no valoración de Apple.** No necesitas cotización ni CSV. '
+                'Selecciona **FCFF empresarial · WACC** y marca **Introducir los cinco flujos directamente**. '
+                'Escribe `100000` en cada uno (millones USD). Deja la base vacía. '
+                'Fija el **WACC manual en 9 %** y el **crecimiento perpetuo en 2,5 %**.'
+            )
+            st.caption(
+                'En la tabla, el valor empresa (EV) es 1.413.856,93 millones USD (1,413.86B en pantalla). '
+                'Patrimonio y valor por acción quedan en N/D si no se completa el puente. '
+                'El valor por acción requiere además un conteo puntual de acciones o un supuesto provisional explícito.'
+            )
         _render_support_sidebar()
 
     # ---------------------------------------------------------------------------
