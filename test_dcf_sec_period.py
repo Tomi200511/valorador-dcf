@@ -93,3 +93,31 @@ def test_loader_uses_same_close_and_keeps_historic_flow_descriptive(monkeypatch)
     assert d.fcf_base==136_683_000_000 and d.historical_fcf['Year'].max()=='2025-09-27'
     assert d.annual_average_shares_fy=='2025-09-27' and d.rf_observation_date is None
     assert d.cost_of_debt_est==pytest.approx(d.rf_rate+.015)  # Do not divide annual interest by Jun balance.
+
+
+def test_loader_manual_ifrs_keeps_the_original_currency_and_rejects_usd_prices(monkeypatch):
+    import data_loader as d
+    x=DATA['RACE']; monkeypatch.setattr(d,'edgar_company',lambda ticker:(x['facts'],x['subs']))
+    def forbid_usd_factor(**_): raise AssertionError('USD factor cannot seed a non-USD DCF.')
+    monkeypatch.setattr(d,'fetch_risk_free_rate',forbid_usd_factor)
+    cut=date(2026,12,18)
+    race=d.fetch_company_fundamentals('RACE',as_of=cut)
+    assert race.currency==race.reporting_currency=='EUR'
+    assert race.fcf_base==1_864_096_000 and race.sec_period.debt.unit=='EUR'
+    assert race.total_debt==race.sec_period.debt.value and race.cash_and_equivalents==race.sec_period.cash.value
+    assert not race.market_shares and race.rf_observation_date is None and race.historical_fcf.empty
+    for ccy in ('EUR','GBP',None):
+        q=d.align_reference_price(100,cut,as_of=cut,manual_cap=10_000,reporting_currency=ccy)
+        assert q.issue=='CURRENCY_UNVERIFIED_OR_MISMATCH' and q.price is None and q.market_cap is None
+
+
+def test_explicitly_unverified_us_gaap_period_allows_only_manual_basis(monkeypatch):
+    import data_loader as d
+    from dataclasses import replace
+    x=DATA['AAPL']; monkeypatch.setattr(d,'edgar_company',lambda ticker:(x['facts'],x['subs']))
+    native=pick('AAPL','2026-12-18')
+    invalid=replace(native,selected=None,cash=None,debt=None,code='FY_UNAVAILABLE')
+    monkeypatch.setattr(d,'select_dcf_period',lambda *a,**kw: invalid)
+    company=d.fetch_company_fundamentals('AAPL',as_of=date(2026,12,18))
+    assert company.currency=='USD' and company.reporting_currency is None
+    assert d.align_reference_price(100,date(2026,12,17),as_of=date(2026,12,18),reporting_currency=company.reporting_currency).price is None

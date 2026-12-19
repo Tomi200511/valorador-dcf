@@ -17,8 +17,10 @@ import numpy as np
 import pandas as pd
 from pandas_datareader import data as pdr
 from sec_client import edgar_company
-from sec_fundamentals import extract
-from dcf_sec_period import DcfPeriod, historical_cagr, select_dcf_period
+from sec_fundamentals import Company, extract
+from dcf_sec_period import DcfPeriod, IFRS, historical_cagr, select_dcf_period
+
+VISITOR_MARKET_CURRENCY = "USD"
 
 # Series macroeconómicas de FRED para el modelo APT
 FRED_MACRO_SERIES = {
@@ -61,6 +63,7 @@ class CompanyFundamentals:
     annual_average_shares_fy: str | None = None
     rf_observation_date: date | None = None
     reference_price_date: date | None = None
+    reporting_currency: str | None = None
 
 
 @dataclass
@@ -121,8 +124,21 @@ def fetch_company_fundamentals(ticker: str, *, as_of: date | None = None) -> Com
     as_of=as_of or sec_today()
     if as_of>sec_today(): raise ValueError('La fecha de corte no puede estar en el futuro.')
     facts,sub=edgar_company(ticker)
-    result=extract(facts,sub,ticker,as_of=as_of)
     context=select_dcf_period(facts,sub,ticker,as_of=as_of)
+    selected=context.selected
+    if selected and selected.cfo_refs[0].taxonomy==IFRS:
+        # The reviewed 20-F adapter verifies only the statement period and balance.
+        # Do not borrow a US-GAAP average share count, interest, cash or tax for IFRS.
+        if str(sub.get('sic',''))[:2] in {'60','61','62','63','64','65','67'}:
+            raise ValueError('El DCF empresarial no cubre este sector financiero o inmobiliario con el mapeo actual.')
+        result=Company(int(sub['cik']),sub.get('name') or facts.get('entityName') or ticker,
+                       sub.get('sicDescription') or 'N/D',selected.currency,None,None,None,(),
+                       ('20-F IFRS: periodo, caja y deuda cuando están disponibles. Conteo puntual, interés y tasa fiscal IFRS no automatizados.',))
+    else:
+        result=extract(facts,sub,ticker,as_of=as_of)
+    reporting_ccy=selected.currency if selected else None
+    # An explicit USD manual basis survives a missing SEC period, with no USD market comparison.
+    model_ccy=reporting_ccy or VISITOR_MARKET_CURRENCY
     warnings=[w for w in result.warnings if not w.startswith(('N/D: la SEC no devolvió caja','N/D: la SEC no devolvió deuda'))]
     if context.code=='TTM_COMPARABLE_UNAVAILABLE':
         warnings.append('No hay YTD actual y anterior comparables para el cierre más reciente; se muestra el último FY coherente, no una estimación anualizada.')
@@ -130,10 +146,13 @@ def fetch_company_fundamentals(ticker: str, *, as_of: date | None = None) -> Com
         warnings.append('El posible TTM no se usa: falta caja o deuda del mismo cierre. Se muestra el último FY coherente.')
     elif context.code=='FY_UNAVAILABLE':
         warnings.append('N/D: no hay flujo operativo y CapEx anuales comparables con documentación disponible a la fecha de corte.')
-    rf_rate,rf_source,rf_warn,rf_on=fetch_risk_free_rate(as_of=as_of)
-    if rf_warn: warnings.append(rf_warn)
-    cash=context.cash.value if context.cash else np.nan
-    debt=context.debt.value if context.debt else np.nan
+    if reporting_ccy==VISITOR_MARKET_CURRENCY:
+        rf_rate,rf_source,rf_warn,rf_on=fetch_risk_free_rate(as_of=as_of)
+        if rf_warn: warnings.append(rf_warn)
+    else:
+        rf_rate,rf_source,rf_on=0.0,'No aplicado: factores en USD',None
+    cash=context.cash.value if context.cash and context.cash.unit==reporting_ccy else np.nan
+    debt=context.debt.value if context.debt and context.debt.unit==reporting_ccy else np.nan
     if context.cash is None: warnings.append('N/D: caja del cierre contable seleccionado. Se puede introducir un supuesto manual fechado.')
     if context.debt is None: warnings.append('N/D: deuda del cierre contable seleccionado. Se puede introducir un supuesto manual fechado.')
     annual=result.annual[-1] if result.annual else None
@@ -160,17 +179,17 @@ def fetch_company_fundamentals(ticker: str, *, as_of: date | None = None) -> Com
     cagr=historical_cagr(points) if annual and points and points[-1][1]==annual.period else None
     if cagr is None and len(records)>1:
         warnings.append('N/D: CAGR histórico sin extremos positivos o sin periodos fiscales consecutivos y comparables.')
-    selected=context.selected
     fcf_base=selected.descriptive_cfo_less_capex if selected else np.nan
     if selected and fcf_base<=0: warnings.append('El CFO − CapEx descriptivo es cero o negativo; no se usa como flujo automático.')
     shares=result.market_shares
-    return CompanyFundamentals(ticker,result.name,'USD','N/D',result.industry,0.0,np.nan,dilution,debt,cash,tax,
+    return CompanyFundamentals(ticker,result.name,model_ccy,'N/D',result.industry,0.0,np.nan,dilution,debt,cash,tax,
                                interest,kd,rf_rate,rf_source,historical,cagr,fcf_base,
                                shares.value if shares else None, f'https://www.sec.gov/edgar/browse/?CIK={result.cik}',warnings,
                                sec_period=context, market_shares_date=shares.end if shares else None,
                                market_shares_filed=shares.filing.filed if shares else None,
                                market_shares_url=shares.filing.url if shares else None,
-                               annual_average_shares_fy=annual.period if annual else None, rf_observation_date=rf_on)
+                               annual_average_shares_fy=annual.period if annual else None, rf_observation_date=rf_on,
+                               reporting_currency=reporting_ccy)
 
 
 @dataclass(frozen=True)
@@ -183,8 +202,10 @@ class ReferencePrice:
 
 
 def align_reference_price(price, price_date, *, as_of:date, shares=None, shares_date=None, shares_filed=None,
-                          manual_cap=None)->ReferencePrice:
+                          manual_cap=None, reporting_currency=VISITOR_MARKET_CURRENCY)->ReferencePrice:
     """An optional comparison is independent of a valid intrinsic estimate."""
+    if reporting_currency!=VISITOR_MARKET_CURRENCY:
+        return ReferencePrice(None,None,None,None,'CURRENCY_UNVERIFIED_OR_MISMATCH')
     valid_price=price is not None and np.isfinite(price) and price>0 and isinstance(price_date,date) and price_date<=as_of
     issue=None if price is None or valid_price else 'PRICE_DATE_INVALID'
     if manual_cap is not None and np.isfinite(manual_cap) and manual_cap>0:

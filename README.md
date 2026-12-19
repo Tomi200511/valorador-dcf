@@ -57,7 +57,7 @@ La app no usa el promedio diluido del BPA como denominador. Para calcular por ac
 - **Alineación mensual**: el histórico aportado, FRED y Kenneth French se unifican mediante `PeriodIndex('M')` para evitar desajustes de fechas.
 - **Escalado en APT**: los regresores macroeconómicos se escalan por $\sigma_{\text{mkt}} / \sigma_k$ para expresar las betas en una escala comparable a la beta bursátil sin alterar $R^2$, $t$-stats ni $p$-values (se incluye también `Beta_Raw`).
 - **Tasa libre de riesgo**: se usa `GS10` de la Reserva Federal, consultada vía FRED para el descuento prospectivo y `RF` mensual de Fama-French para los excesos de retorno históricos.
-- **Cobertura SEC**: empresas con cuentas consolidadas US-GAAP compatibles, en USD; el extractor no presupone cifras para bancos, IFRS, sociedades con varias clases ni partidas sin etiquetas. Los supuestos de caja, deuda o acciones diluidas se pueden aportar si faltan.
+- **Cobertura SEC**: cuentas consolidadas US-GAAP compatibles en USD. Para un 20-F IFRS se muestra el periodo y las cifras de referencia si el mapeo los identifica; el DCF manual usa su moneda de publicación. No se presupone cobertura de bancos, de varias clases de acciones ni de líneas sin etiquetas.
 - **Manejo de errores**: si faltan datos, Gordon no cumple su dominio o el flujo terminal es negativo o cero, la interfaz muestra avisos claros y permite ajustar manualmente los parámetros desde la barra lateral.
 
 ## Inicio: mercados y noticias
@@ -137,7 +137,7 @@ Ejecuta `python -m pytest test_dcf_engine.py -q` en el entorno de pruebas con `p
 
 ### Fecha de corte y CFO − CapEx en el DCF
 
-El DCF filtra hechos SEC por fecha de publicación (día de Nueva York). Los flujos descriptivos y el balance se anclan a un mismo cierre. El TTM de un 10-Q se calcula como FY + YTD fiscal actual − YTD fiscal comparable del año anterior, con mismas etiquetas, unidad y duraciones comparables. Si falta un dato decisivo, se muestra el último FY coherente o N/D, sin anualizar trimestres. Consulta las partidas y documentos en «Periodo contable y procedencia SEC». CFO − CapEx no se asigna como FCFF ni FCFE.
+El DCF filtra hechos SEC por fecha de publicación (día de Nueva York). Precio, capitalización, históricos y factores admitidos en USD solo se usan con cuentas verificadas en USD. No hay conversión implícita. Con otra moneda, el modo manual usa la moneda de las cuentas y deja en N/D las tasas automáticas y comparaciones de precio. Si no se verifica la moneda, USD queda solo como unidad de un caso manual, sin cotización ni capitalización. Los flujos descriptivos y el balance se anclan a un mismo cierre. El TTM de un 10-Q se calcula como FY + YTD fiscal actual − YTD fiscal comparable del año anterior, con mismas etiquetas, unidad y duraciones comparables. Si falta un dato decisivo, se muestra el último FY coherente o N/D, sin anualizar trimestres. Consulta las partidas y documentos en «Periodo contable y procedencia SEC». CFO − CapEx no se asigna como FCFF ni FCFE.
 
 Al aportar un precio, indica una fecha no posterior al corte. El precio no es necesario para estimar un valor intrínseco con tasa manual. Las tasas automáticas conservan su flujo para el corte actual; en fechas pasadas no usan factores publicados posteriormente. El modo manual sigue disponible. Ferrari se prueba sobre su 20-F y no habilita automáticamente el DCF para emisores IFRS.
 

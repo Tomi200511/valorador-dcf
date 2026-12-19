@@ -22,6 +22,7 @@ import streamlit as st
 from data_loader import (
     CompanyFundamentals,
     MarketBundle,
+    VISITOR_MARKET_CURRENCY,
     align_reference_price,
     fetch_company_fundamentals,
     sec_today,
@@ -387,11 +388,6 @@ with dcf_page:
             _render_support_sidebar()
         st.stop()
 
-    st.info(
-        "**Cotizaciones no incluidas por licencia.** Introduce un precio en USD si quieres comparar con el valor "
-        "intrínseco. El DCF con tasa manual funciona sin cotizaciones. Para ejecutar CAPM, APT y Fama-French, "
-        "introduce un precio y añade un CSV propio con históricos ajustados de la acción y cierres del S&P 500."
-    )
     try:
         with st.spinner(f"Consultando cuentas SEC para {ticker_input}..."):
             company, bundle = load_all_data(ticker_input, as_of)
@@ -402,20 +398,34 @@ with dcf_page:
         st.stop()
 
     sym = _currency_symbol(company.currency)
+    usd_market_allowed = company.reporting_currency == VISITOR_MARKET_CURRENCY
+    currency_block = None
+    if usd_market_allowed:
+        st.info(
+            "**Cotizaciones no incluidas por licencia.** Introduce un precio en USD si quieres comparar con el valor "
+            "intrínseco. El DCF con tasa manual funciona sin cotizaciones. Para ejecutar CAPM, APT y Fama-French, "
+            "introduce un precio y añade un CSV propio con históricos ajustados de la acción y cierres del S&P 500."
+        )
+    else:
+        reason = (f'Las cuentas seleccionadas están en {company.reporting_currency} y los datos de mercado admitidos en USD.'
+                  if company.reporting_currency else 'La moneda de las cuentas no se ha verificado al corte. USD es solo la unidad del ejemplo manual.')
+        currency_block = (f'{reason} Sin conversión verificable no se aplica el precio de referencia ni se calculan tasas automáticas. '
+                          f'Puedes introducir flujos y una tasa manual coherentes en {company.currency}.')
+        st.warning(currency_block)
     with st.expander("Añadir mi precio e histórico", expanded=True):
         price_columns = st.columns(3)
         with price_columns[0]:
-            manual_price = st.number_input("Precio de referencia aportado (USD)", min_value=0.01, value=None, step=0.01, key=f"price_{ticker_input}")
+            manual_price = st.number_input("Precio de referencia aportado (USD)", min_value=0.01, value=None, step=0.01, key=f"price_{ticker_input}", disabled=not usd_market_allowed)
         with price_columns[1]:
             manual_price_date=st.date_input("Fecha del precio aportado", value=None, key=f"price_date_{ticker_input}",
-                                          help="Necesaria junto al precio para compararlo. No puede ser posterior al corte SEC.")
+                                          help="Necesaria junto al precio para compararlo. No puede ser posterior al corte SEC.", disabled=not usd_market_allowed)
         with price_columns[2]:
             estimate_cap = st.number_input("Capitalización de referencia (millones USD, opcional)", min_value=0.01, value=None, step=100.0,
-                                          key=f"marketcap_{ticker_input}_{as_of}", help="Si no la introduces, se puede estimar con tu precio fechado y el último conteo básico SEC disponible. Sus fechas se muestran por separado.")
+                                          key=f"marketcap_{ticker_input}_{as_of}", help="Si no la introduces, se puede estimar con tu precio fechado y el último conteo básico SEC disponible. Sus fechas se muestran por separado.", disabled=not usd_market_allowed)
         st.caption("CSV: date,ticker,stock_adjusted_close,sp500_close (en USD y punto decimal). Usa fechas AAAA-MM-DD y varios años de cierres mensuales consecutivos; para 60 retornos se necesitan 61 cierres. No se presupone que un cierre histórico sea el precio de hoy.")
-        approved_csv = st.checkbox("Tengo derecho a usar estas series en la herramienta", key=f"rights_{ticker_input}")
-        price_csv = st.file_uploader("Histórico propio (CSV)", type=["csv"], max_upload_size=1, disabled=not approved_csv, key=f"csv_{ticker_input}")
-        if approved_csv and price_csv is not None:
+        approved_csv = st.checkbox("Tengo derecho a usar estas series en la herramienta", key=f"rights_{ticker_input}", disabled=not usd_market_allowed)
+        price_csv = st.file_uploader("Histórico propio (CSV)", type=["csv"], max_upload_size=1, disabled=not usd_market_allowed or not approved_csv, key=f"csv_{ticker_input}")
+        if usd_market_allowed and approved_csv and price_csv is not None:
             try:
                 bundle = attach_visitor_prices(bundle, price_csv.getvalue(), ticker_input)
                 if as_of==today:
@@ -436,8 +446,9 @@ with dcf_page:
         st.caption("Tu precio y tu CSV se usan en tu sesión; no se guardan en la caché compartida ni se ofrecen a otros visitantes.")
     quote=align_reference_price(manual_price, manual_price_date, as_of=as_of, shares=company.market_shares,
                                 shares_date=company.market_shares_date, shares_filed=company.market_shares_filed,
-                                manual_cap=float(estimate_cap)*1e6 if estimate_cap is not None else None)
-    if quote.issue:
+                                manual_cap=float(estimate_cap)*1e6 if estimate_cap is not None else None,
+                                reporting_currency=company.reporting_currency)
+    if quote.issue=='PRICE_DATE_INVALID':
         st.warning("El precio aportado no se usa: falta una fecha válida anterior o igual al corte. El valor intrínseco manual puede calcularse sin precio.")
     company=replace(company,current_price=quote.price if quote.price is not None else 0.,
                     market_cap=quote.market_cap if quote.market_cap is not None else np.nan,
@@ -455,24 +466,24 @@ with dcf_page:
                 min_value=0.0,
                 max_value=15.0,
                 value=round(_clamp(company.rf_rate * 100.0, 0.0, 15.0), 2),
-                step=0.05,
+                step=0.05, disabled=not usd_market_allowed,
             )
             kd_pct = st.number_input(
                 "Coste de la deuda Kd (%) (override TIR bonos)",
                 min_value=0.0,
                 max_value=25.0,
                 value=round(_clamp(company.cost_of_debt_est * 100.0, 0.0, 25.0), 2),
-                step=0.10,
+                step=0.10, disabled=not usd_market_allowed,
             )
             tax_pct = st.number_input(
                 "Tasa impositiva efectiva T (%)",
                 min_value=0.0,
                 max_value=50.0,
                 value=round(_clamp(company.effective_tax_rate * 100.0, 0.0, 50.0), 2),
-                step=0.50,
+                step=0.50, disabled=not usd_market_allowed,
             )
             if np.isfinite(company.fcf_base):
-                st.caption(f'CFO − CapEx descriptivo ({company.sec_period.selected.mode}, cierre {company.sec_period.selected.end}): {company.fcf_base / 1e6:,.2f} M USD. No es una base automática FCFF ni FCFE.')
+                st.caption(f'CFO − CapEx descriptivo ({company.sec_period.selected.mode}, cierre {company.sec_period.selected.end}): {company.fcf_base / 1e6:,.2f} M {company.currency}. No es una base automática FCFF ni FCFE.')
 
         rf_used = rf_pct / 100.0
         kd_used = kd_pct / 100.0
@@ -487,7 +498,7 @@ with dcf_page:
             st.caption('FCFE = CFO − CapEx + deuda neta emitida, siempre que CFO ya incluya el interés pertinente. El resultado es patrimonio: no se añade caja ni se vuelve a restar deuda.')
         share_basis,share_label,bridge_ctx=render_dcf_equity_controls(company,as_of,flow_type is FlowType.FCFF)
         company=replace(company,diluted_shares=share_basis.count if share_basis.count is not None else np.nan)
-        fcf_base_m = st.number_input(f'Base {flow_type.value} (M USD)', value=None, step=100.0,
+        fcf_base_m = st.number_input(f'Base {flow_type.value} (M {company.currency})', value=None, step=100.0,
                                       key=f'dcf_base_{ticker_input}_{flow_type.value}',
                                       help='Introduce una cifra coherente con el método elegido. La app no reclasifica el CFO − CapEx anual.')
         fcf_base_used = fcf_base_m * 1e6 if fcf_base_m is not None else np.nan
@@ -495,7 +506,7 @@ with dcf_page:
         explicit_flows = None
         if input_flows:
             st.caption('Puedes reflejar pérdidas en los primeros años. El flujo terminal debe ser positivo y sostenible.')
-            values = [st.number_input(f'{flow_type.value} año {yr} (M USD)', value=None, step=100.0,
+            values = [st.number_input(f'{flow_type.value} año {yr} (M {company.currency})', value=None, step=100.0,
                                       key=f'dcf_cash_flow_{ticker_input}_{flow_type.value}_{yr}') for yr in range(1,6)]
             explicit_flows = [round(v*1e6,6) if v is not None else np.nan for v in values]
 
@@ -649,11 +660,11 @@ with dcf_page:
         st.header(f'5. Valoración con {flow_type.rate_label} manual')
         manual_rate_pct = st.number_input(f'{flow_type.rate_label} manual (%)', min_value=0.1, max_value=50.0,
                                           value=None, step=0.1, key=f'dcf_manual_rate_{ticker_input}_{flow_type.value}',
-                                          help='Supuesto del usuario. No es un resultado de las regresiones.')
+                                          help='Supuesto del usuario en la moneda de los flujos. No es un resultado de las regresiones.')
         with st.expander('Ejemplo reproducible · Apple (AAPL)', expanded=False):
             st.markdown(
                 '**Ejercicio didáctico, no valoración de Apple.** No necesitas cotización ni CSV. '
-                'Selecciona **FCFF empresarial · WACC** y marca **Introducir los cinco flujos directamente**. '
+                'Introduce **AAPL** como ticker, selecciona **FCFF empresarial · WACC** y marca **Introducir los cinco flujos directamente**. '
                 'Escribe `100000` en cada uno (millones USD). Deja la base vacía. '
                 'Fija el **WACC manual en 9 %** y el **crecimiento perpetuo en 2,5 %**.'
             )
@@ -668,7 +679,10 @@ with dcf_page:
     # Ejecución de Modelos de Descuento y Motor DCF (recálculo instantáneo)
     # ---------------------------------------------------------------------------
     has_cap = np.isfinite(company.market_cap) and company.market_cap > 0
-    can_regress = as_of == today and has_cap and np.isfinite(company.total_debt) and not bundle.stock_returns.empty
+    p = company.sec_period
+    usd_debt = p is not None and p.debt is not None and p.debt.unit == VISITOR_MARKET_CURRENCY
+    can_regress = (usd_market_allowed and usd_debt and as_of == today and has_cap
+                   and np.isfinite(company.total_debt) and not bundle.stock_returns.empty)
     if can_regress:
         reg_capm = run_capm(
             bundle, rf_used, erp_used, kd_used, tax_used, company.market_cap, company.total_debt
@@ -688,8 +702,14 @@ with dcf_page:
             bundle, rf_used, ff_premia, kd_used, tax_used, company.market_cap, company.total_debt
         )
     else:
-        missing = ("Corte histórico: no hay factores retrospectivos verificados; el modo manual sigue disponible."
-                   if as_of < today else "Aporta un CSV válido y un precio fechado o capitalización de referencia para ajustar y descontar con el modelo.")
+        if currency_block:
+            missing = currency_block
+        elif as_of < today:
+            missing = "Corte histórico: no hay factores retrospectivos verificados; el modo manual sigue disponible."
+        elif not usd_debt:
+            missing = "No se usa el WACC automático: falta deuda financiera verificable del cierre en USD."
+        else:
+            missing = "Aporta un CSV válido y un precio fechado o capitalización de referencia para ajustar y descontar con el modelo."
         reg_capm, reg_apt, reg_ff5 = [RegressionSummary(n, False, missing) for n in ("CAPM", "APT (Macro)", "Fama-French 5F")]
     dcf_results: List[DCFResult] = []
     options = [(r.model_name, r.ke, r.wacc, r.available, r.error_message) for r in (reg_capm, reg_apt, reg_ff5)]
@@ -852,7 +872,7 @@ with dcf_page:
             st.dataframe(comp_df, width="stretch", hide_index=True)
         st.caption(
             "Nota: **Margen de Seguridad** = $(VI - P) / VI$. **Upside** = $(VI - P) / P$. "
-            "Magnitudes monetarias en miles de millones (B) o millones (M)."
+            f"Magnitudes monetarias en {company.currency}, en miles de millones (B) o millones (M)."
         )
 
         # Detalle de proyección a 5 años
@@ -1154,9 +1174,9 @@ with dcf_page:
                     ("Deuda total financiera (D)", _fmt_big_number(company.total_debt, sym)),
                     ("Caja y activos líquidos SEC, no caja excedentaria", _fmt_big_number(company.cash_and_equivalents, sym)),
                     ("Gastos financieros (último año)", _fmt_big_number(company.interest_expense, sym)),
-                    ("Kd aplicado", f"{kd_used:.2%}"),
-                    ("Tasa impositiva T aplicada", f"{tax_used:.2%}"),
-                    ("Rf aplicada", f"{rf_used:.2%}"),
+                    ("Kd de los modelos automáticos", f"{kd_used:.2%}" if can_regress else "N/D: no aplicado"),
+                    ("Tasa impositiva T de los modelos automáticos", f"{tax_used:.2%}" if can_regress else "N/D: no aplicada"),
+                    ("Rf de los modelos automáticos", f"{rf_used:.2%}" if can_regress else "N/D: no aplicada"),
                     ("Mes observado Rf (si hay GS10)",str(company.rf_observation_date or "N/D")),
                     ("Fecha del precio manual",str(company.reference_price_date or "N/D")),
                     ("Fecha del conteo básico SEC",str(company.market_shares_date or "N/D")),
