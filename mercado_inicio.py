@@ -107,8 +107,15 @@ def _stocks_board() -> str:
     return _document('<div class="market-wide">' + _widget('market-overview', settings, 'Más mercados', _MARKETS) + '</div>')
 
 
-def render_market_home() -> None:
-    st.html(_HERO)
+def render_market_home(*, desk: bool = False, quick_access=None) -> None:
+    hero = _HERO
+    if desk:
+        hero = hero.replace('Valorador DCF &nbsp;/&nbsp; Inicio','Mesa de análisis &nbsp;/&nbsp; Portada').replace(
+            'Sigue los principales índices y las noticias de mercado. Pasa a la <strong>Mesa de análisis</strong> para investigar una empresa, o al <strong>Valorador DCF</strong> para estimar su valor.',
+            'Antes de abrir una empresa, mira qué está pasando en el mercado. Desde aquí puedes buscar su ficha, ir a los gráficos o retomar tu seguimiento.')
+    st.html(hero)
+    if quick_access:
+        quick_access()
     st.subheader('Principales índices')
     st.caption('Gráficos de tres meses. Las referencias marcadas CFD no son el índice al contado. Desliza para ver todos en pantallas pequeñas.')
     st.iframe(_isolated(_index_board(), 'Cinco gráficos oficiales de TradingView', allow_popups=True),
@@ -125,4 +132,4 @@ def render_market_home() -> None:
         st.iframe(_isolated(_stocks_board(), 'Acciones de referencia en TradingView', allow_popups=True),
                   height=558, alt='Gráfico y cambios de acciones de TradingView')
     st.caption('Cotizaciones y noticias mostradas por TradingView en tu navegador, sin clave. Los datos pueden llevar retraso y no se usan en el DCF. '
-               'Para consultar otros activos o mapas de calor, abre Mesa de análisis → Cotizaciones y gráficos.')
+               + ('Para otros activos y mapas de calor, abre Mercados.' if desk else 'Para consultar otros activos o mapas de calor, abre Mesa de análisis → Cotizaciones y gráficos.'))

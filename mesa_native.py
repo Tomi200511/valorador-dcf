@@ -9,6 +9,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from market_quotes import _isolated, _widget
+from mercado_inicio import render_market_home
 from mesa_comparables import render_comparables
 from mesa_ai_evidence import PANEL_MODES
 from mesa_ai_view import render_desk_ai, render_external_context, render_prepared_report
@@ -20,7 +21,7 @@ from mesa_scenario import render_scenario
 from mesa_watchlist import render_watchlist, watch_button
 from mesa_sec_native import ANNUAL_DOCS, SEC, annual_series, company, finite, issuer_directory, rate, statement_index, statement_table
 
-_ROUTES = ('Empresa','Mercados','Seguimiento','Herramientas de análisis')
+_ROUTES = ('Portada','Empresa','Mercados','Seguimiento','Herramientas de análisis')
 _SECTIONS = ('Resumen','Modelo de negocio','Evolución financiera','Estados SEC','Calidad del negocio','Comparables','Riesgos','Contexto reciente','Documentos','Escenarios e informe')
 _QUICK = ('RACE','AAPL','MSFT','NVDA','GOOGL','AMZN')
 _MKT = {'Nasdaq':'NASDAQ','NYSE':'NYSE','NYSE American':'AMEX'}
@@ -317,15 +318,26 @@ def _rail(route, issuer=None, section=None):
         else:
             st.caption('Investiga empresas y consulta los mercados.')
         st.divider()
-        for area,icon in (('Empresa','search'),('Mercados','public'),('Seguimiento','bookmark'),('Herramientas de análisis','tune')):
+        for area,icon in (('Portada','space_dashboard'),('Empresa','search'),('Mercados','public'),('Seguimiento','bookmark'),('Herramientas de análisis','tune')):
             st.button(area,key='mn_rail_'+icon,icon=f':material/{icon}:',width='stretch',type='primary' if route==area else 'tertiary',on_click=move,args=(area,))
 
 
 def render_native_mesa(legacy, market_tools, report_tools):
     """Render only the active view; keep old full toolset reachable during migration."""
     with st.container(key='mn_shell'):
-        _header()
-        route=st.segmented_control('Área de la Mesa',_ROUTES,default='Empresa',required=True,key='mn_route',label_visibility='collapsed') or 'Empresa'
+        if st.session_state.get('mn_route', 'Portada') == 'Portada':
+            st.html(Path(__file__).with_name('mesa_native.css'))
+        else:
+            _header()
+        route=st.segmented_control('Área de la Mesa',_ROUTES,default='Portada',required=True,key='mn_route',label_visibility='collapsed') or 'Portada'
+        if route=='Portada':
+            _rail(route)
+            def quick_access():
+                shortcuts=(('Buscar empresa','Empresa','search'),('Abrir mercados','Mercados','show_chart'),('Mi seguimiento','Seguimiento','bookmark'),('Herramientas','Herramientas de análisis','tune'))
+                for col,(label,dest,icon) in zip(st.columns(4),shortcuts):
+                    col.button(label,key='mn_home_'+icon,icon=f':material/{icon}:',width='stretch',type='primary' if dest=='Empresa' else 'secondary',on_click=lambda page=dest:st.session_state.update(mn_route=page))
+            render_market_home(desk=True, quick_access=quick_access)
+            return
         if route!='Empresa':
             _rail(route)
             if route=='Mercados':
