@@ -9,6 +9,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from mesa_dossier import DOSSIER, SOURCES, card, mix
+from mesa_research import CONTENT, KINDS, SOURCES as REVIEW_SOURCES, reading as reviewed_reading
 
 REPORT_CARDS = {
     'resumen': 'Resumen', 'negocio': 'Modelo de negocio', 'industria': 'Comparables',
@@ -47,9 +48,15 @@ def render_overview(profile, section, cutoff):
     cik = int(profile['cik'])
     if cik not in DOSSIER:
         return
+    detailed = reviewed_reading(cik, section, cutoff)
     result = card(cik, section, cutoff)
     with st.container(border=True, key='mn_review'):
         st.caption(f'ANÁLISIS PREPARADO · {cutoff:%d/%m/%Y} · Piloto Apple y Ferrari')
+        if detailed:
+            _render_reading(detailed)
+            if section == 'Modelo de negocio' and (data := mix(cik, cutoff)):
+                _mix_chart(cik, data)
+            return
         if not result:
             st.info('N/D: no hay una lectura revisada y vigente de este apartado al corte mostrado. Las cuentas y los documentos originales siguen disponibles.')
             return
@@ -64,6 +71,20 @@ def render_overview(profile, section, cutoff):
             data = mix(cik, cutoff)
             if data:
                 _mix_chart(cik, data)
+
+
+def _render_reading(data):
+    st.markdown('#### ' + data.title)
+    st.write(data.lead)
+    for claim in data.claims:
+        st.markdown('**' + claim.title + '**')
+        st.caption(f'{KINDS[claim.kind]} · {claim.period}')
+        st.write(claim.text)
+        links = [f'[{s.label} · {s.published}]({s.url})' for ref in claim.refs if (s := REVIEW_SOURCES[ref])]
+        st.markdown(' · '.join(links))
+    st.info('Qué seguir: ' + data.watch)
+    if data.gap:
+        st.caption(data.gap)
 
 
 def _mix_chart(cik, data):
