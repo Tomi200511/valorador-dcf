@@ -481,7 +481,7 @@ with dcf_page:
                 step=0.05, disabled=not usd_market_allowed,
             )
             if np.isfinite(company.fcf_base):
-                st.caption(f'CFO − CapEx descriptivo ({company.sec_period.selected.mode}, cierre {company.sec_period.selected.end}): {company.fcf_base / 1e6:,.2f} M {company.currency}. No es una base automática FCFF ni FCFE.')
+                st.caption(f'CFO − CapEx SEC mapeado ({company.sec_period.selected.mode}, cierre {company.sec_period.selected.end}): {company.fcf_base / 1e6:,.2f} M {company.currency}. No es una base automática FCFF ni FCFE.')
 
         rf_used = rf_pct / 100.0
         wacc_inputs, wacc_meta = render_wacc_inputs(company, quote, as_of, usd_market_allowed)
@@ -745,14 +745,18 @@ with dcf_page:
         flow=period.selected
         with st.expander("Periodo contable y procedencia SEC", expanded=False):
             st.caption(f"Corte: {period.as_of} (fecha SEC, Nueva York). {flow.mode}: {flow.start} a {flow.end}. Moneda contable: {flow.currency}.")
-            st.markdown(f"**CFO − CapEx descriptivo ({flow.mode}): {flow.descriptive_cfo_less_capex / 1e6:,.2f} M {flow.currency}.** No es un FCFF ni un FCFE automático.")
+            st.markdown(f"**CFO − CapEx SEC mapeado ({flow.mode}): {flow.descriptive_cfo_less_capex / 1e6:,.2f} M {flow.currency}.** No es un FCFF ni un FCFE automático.")
+            if flow.capex_refs[0].tag in {'PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities','PaymentsToAcquirePropertyPlantAndEquipment'}:
+                st.caption('El CapEx de esta línea corresponde a compras de inmovilizado material (PP&E). No resta intangibles publicados por separado ni equivale a la inversión total.')
+            else:
+                st.caption('El alcance del CapEx corresponde a la etiqueta SEC que se muestra abajo. No presupone incluir toda la inversión.')
             if flow.mode=='TTM':
                 st.caption("TTM descriptivo = ejercicio completo + acumulado fiscal actual − acumulado comparable del año anterior. No se anualiza un trimestre.")
             filings={r.filing for r in (*flow.cfo_refs,*flow.capex_refs,period.cash,period.debt) if r}
             for filing in sorted(filings,key=lambda f:f.filed,reverse=True):
                 st.link_button(f"{filing.form} · presentado {filing.filed}",filing.url)
             src=[]
-            for short, refs in (("CFO", flow.cfo_refs), ("CapEx",flow.capex_refs)):
+            for short, refs in (("CFO", flow.cfo_refs), ("CapEx mapeado",flow.capex_refs)):
                 for i, r in enumerate(refs):
                     src.append({"Partida":short, "Base":("FY", "YTD actual", "YTD comparable")[i], "Valor":r.value,
                                 "Unidad":r.unit,"Inicio":r.start,"Cierre":r.end,"Publicado":r.filing.filed,"Etiqueta":r.tag,"SEC":r.filing.url})
@@ -764,7 +768,7 @@ with dcf_page:
             st.caption("Las referencias SEC no se traspasan solas al puente: caja excedentaria, deuda y arrendamientos requieren conciliar su alcance. El promedio diluido del BPA no es un conteo puntual.")
             if period.latest_annual:
                 fy=period.latest_annual
-                st.caption(f"FY descriptivo: {fy.start} a {fy.end}, CFO − CapEx {fy.descriptive_cfo_less_capex / 1e6:,.2f} M {fy.currency}.")
+                st.caption(f"FY descriptivo: {fy.start} a {fy.end}, CFO − CapEx mapeado {fy.descriptive_cfo_less_capex / 1e6:,.2f} M {fy.currency}.")
     st.caption(f'Base por acción: {share_label}.' + (f' Fecha {share_basis.on}.' if share_basis.count else ''))
     if share_basis.basis in {ShareQuality.BASICAS,ShareQuality.RSU_SCENARIO}:
         st.warning('El valor por acción y toda la sensibilidad son provisionales. El conteo no demuestra dilución total.')
@@ -1115,7 +1119,7 @@ with dcf_page:
 
         ch1, ch2 = st.columns(2)
         with ch1:
-            st.markdown("#### Histórico contable: CFO − CapEx (no FCFF ni FCFE)")
+            st.markdown("#### Histórico contable: CFO − CapEx mapeado (no FCFF ni FCFE)")
             if not company.historical_fcf.empty:
                 hf = company.historical_fcf.copy()
                 max_abs = float(hf["FCF"].abs().max())
@@ -1135,7 +1139,7 @@ with dcf_page:
                         x=hf["Year"],
                         y=hf["FCF"] / hf_div,
                         mode="lines+markers",
-                        name="CFO − CapEx",
+                        name="CFO − CapEx mapeado",
                         line=dict(color="#059669", width=3),
                         marker=dict(size=8),
                     )
