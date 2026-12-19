@@ -18,6 +18,7 @@ import pandas as pd
 from pandas_datareader import data as pdr
 from sec_client import edgar_company
 from sec_fundamentals import Company, extract
+from dcf_wacc import AccountingRates, accounting_rates
 from dcf_sec_period import DcfPeriod, IFRS, historical_cagr, select_dcf_period
 
 VISITOR_MARKET_CURRENCY = "USD"
@@ -45,9 +46,7 @@ class CompanyFundamentals:
     diluted_shares: float
     total_debt: float
     cash_and_equivalents: float
-    effective_tax_rate: float
-    interest_expense: float
-    cost_of_debt_est: float
+    wacc_accounting: AccountingRates
     rf_rate: float
     rf_source: str
     historical_fcf: pd.DataFrame
@@ -157,17 +156,7 @@ def fetch_company_fundamentals(ticker: str, *, as_of: date | None = None) -> Com
     if context.debt is None: warnings.append('N/D: deuda del cierre contable seleccionado. Se puede introducir un supuesto manual fechado.')
     annual=result.annual[-1] if result.annual else None
     dilution=annual.diluted.value if annual and annual.diluted and annual.diluted.value>0 else np.nan
-    interest=abs(annual.interest.value) if annual and annual.interest else np.nan
-    tax_rates=[a.tax.value/a.pretax.value for a in result.annual if a.tax and a.pretax and a.pretax.value>0 and 0<=a.tax.value/a.pretax.value<=0.5]
-    tax=float(np.mean(tax_rates[-4:])) if tax_rates else .21
-    if not tax_rates: warnings.append('N/D: tasa impositiva efectiva compatible; se propone 21 % como supuesto editable.')
-    if debt==0: kd=0.0
-    elif (context.selected and annual and context.selected.end==annual.period and np.isfinite(debt) and debt>0
-          and np.isfinite(interest) and .005<=interest/debt<=.25):
-        kd=interest/debt
-    else:
-        kd=rf_rate+.015
-        warnings.append('Coste histórico de deuda no disponible, no comparable por fecha o fuera de rango: se propone Rf + 150 pb, editable.')
+    descriptive_rates=accounting_rates(context,result.annual,facts.get('facts', {}))
     records=[]; points=[]
     for a in result.annual:
         o,c=a.operating_cash,a.capex
@@ -182,8 +171,8 @@ def fetch_company_fundamentals(ticker: str, *, as_of: date | None = None) -> Com
     fcf_base=selected.descriptive_cfo_less_capex if selected else np.nan
     if selected and fcf_base<=0: warnings.append('El CFO − CapEx descriptivo es cero o negativo; no se usa como flujo automático.')
     shares=result.market_shares
-    return CompanyFundamentals(ticker,result.name,model_ccy,'N/D',result.industry,0.0,np.nan,dilution,debt,cash,tax,
-                               interest,kd,rf_rate,rf_source,historical,cagr,fcf_base,
+    return CompanyFundamentals(ticker,result.name,model_ccy,'N/D',result.industry,0.0,np.nan,dilution,debt,cash,descriptive_rates,
+                               rf_rate,rf_source,historical,cagr,fcf_base,
                                shares.value if shares else None, f'https://www.sec.gov/edgar/browse/?CIK={result.cik}',warnings,
                                sec_period=context, market_shares_date=shares.end if shares else None,
                                market_shares_filed=shares.filing.filed if shares else None,

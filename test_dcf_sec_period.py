@@ -92,7 +92,7 @@ def test_loader_uses_same_close_and_keeps_historic_flow_descriptive(monkeypatch)
     assert d.total_debt==d.sec_period.debt.value and d.cash_and_equivalents==d.sec_period.cash.value
     assert d.fcf_base==136_683_000_000 and d.historical_fcf['Year'].max()=='2025-09-27'
     assert d.annual_average_shares_fy=='2025-09-27' and d.rf_observation_date is None
-    assert d.cost_of_debt_est==pytest.approx(d.rf_rate+.015)  # Do not divide annual interest by Jun balance.
+    assert d.wacc_accounting.closing_debt.end=='2025-09-27'  # Never divide FY interest by TTM debt.
 
 
 def test_loader_manual_ifrs_keeps_the_original_currency_and_rejects_usd_prices(monkeypatch):

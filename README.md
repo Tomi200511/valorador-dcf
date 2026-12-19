@@ -38,7 +38,15 @@ Selecciona `main`, `app.py` y Python 3.12. En **Advanced settings → Secrets**,
 
 ### Cotizaciones e histórico propios
 
-El motor DCF no rellena automáticamente el precio ni reutiliza un índice de pago. Introduce un precio de referencia en USD para ver la diferencia frente al valor intrínseco. Sin histórico puedes usar **WACC manual** para FCFF o **Ke manual** para FCFE: no son tasas estimadas por regresión. Para usar CAPM, APT macro y Fama-French, aporta también un CSV con cierres de meses consecutivos (61 cierres dan 60 retornos), en USD, con la cabecera `date,ticker,stock_adjusted_close,sp500_close`. Usa cierres de acción ajustados por splits y dividendos y cierres del índice S&P 500, no de un ETF. Los modelos necesitan suficientes meses compartidos con sus factores y una capitalización de referencia estimable o aportada. El CSV y el precio se usan solo en la propia sesión, sin caché compartida ni descarga pública. No aportes datos que no tengas derecho a usar.
+El motor DCF no rellena automáticamente el precio ni reutiliza un índice de pago. Introduce un precio de referencia en USD para ver la diferencia frente al valor intrínseco. Sin histórico puedes usar **WACC manual** para FCFF o **Ke manual** para FCFE: no son tasas estimadas por regresión. Para usar CAPM, APT macro y Fama-French, aporta también un CSV con cierres de meses consecutivos (61 cierres dan 60 retornos), en USD, con la cabecera `date,ticker,stock_adjusted_close,sp500_close`. Usa cierres de acción ajustados por splits y dividendos y cierres del índice S&P 500, no de un ETF. Los modelos necesitan suficientes meses compartidos con sus factores. El Ke no depende de la estructura de capital. El CSV y el precio se usan solo en la propia sesión, sin caché compartida ni descarga pública. No aportes datos que no tengas derecho a usar.
+
+### WACC: procedencia y escudo fiscal
+
+En **WACC · deuda, Kd y escudo fiscal**, elige la deuda financiera a valor de mercado en USD y a la misma fecha que el patrimonio (E), o acepta explícitamente deuda SEC como aproximación contable, con ambas fechas a la vista. Si E se estima con precio aportado × acciones básicas SEC ya publicadas, se muestran las fechas de los dos insumos. La deuda del WACC no cambia el puente a patrimonio.
+
+El **Kd marginal** es el coste de endeudarse hoy, no el cupón ni el cociente histórico. Puedes aportar un rendimiento representativo en USD con fuente y fecha, o usar un supuesto manual etiquetado. La app no verifica la fuente aportada. El coste contable (intereses del FY ÷ deuda contable media de dos cierres compatibles) y el tipo efectivo (gasto fiscal ÷ beneficio antes de impuestos del mismo FY) son referencias separadas. Si faltan partidas, quedan en N/D.
+
+Por defecto el WACC no descuenta ahorro fiscal de intereses. Si puedes justificar su uso, aporta tipo marginal, proporción de intereses utilizables y base del supuesto. El ajuste efectivo es el producto de ambos porcentajes; no se importan por defecto el tipo histórico ni un 21 %. Si D = 0 con una base explícita, WACC = Ke. Un insumo pendiente no equivale a cero: el WACC estimado queda en N/D; siguen disponibles Ke cuando hay regresión suficiente y el DCF manual.
 
 ### Base del DCF y validez de Gordon
 

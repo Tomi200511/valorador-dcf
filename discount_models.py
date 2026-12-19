@@ -17,6 +17,7 @@ import pandas as pd
 import statsmodels.api as sm
 
 from data_loader import MarketBundle
+from dcf_wacc import calculate_wacc
 
 FF5_COLS = ["Mkt-RF", "SMB", "HML", "RMW", "CMA"]
 
@@ -60,30 +61,6 @@ class RegressionSummary:
     after_tax_kd: float = 0.0
     ols_data: Optional[pd.DataFrame] = None
     warnings: List[str] = field(default_factory=list)
-
-
-def calculate_wacc(
-    ke: float,
-    kd: float,
-    tax_rate: float,
-    equity_value: float,
-    total_debt: float,
-) -> Tuple[float, float, float, float]:
-    """
-    Calcula WACC = (E / (E + D)) * Ke + (D / (E + D)) * Kd * (1 - T).
-    Devuelve (wacc, weight_e, weight_d, after_tax_kd).
-    """
-    e = max(0.0, float(equity_value))
-    d = max(0.0, float(total_debt))
-    total_cap = e + d
-    if total_cap <= 0:
-        return float(ke), 1.0, 0.0, float(kd * (1.0 - tax_rate))
-
-    w_e = e / total_cap
-    w_d = d / total_cap
-    after_tax_kd = float(kd) * (1.0 - float(tax_rate))
-    wacc = w_e * float(ke) + w_d * after_tax_kd
-    return float(wacc), float(w_e), float(w_d), float(after_tax_kd)
 
 
 def _get_historical_monthly_rf(

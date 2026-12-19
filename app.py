@@ -33,6 +33,7 @@ from mesa_view import render_mesa
 from visitor_prices import attach_visitor_prices
 from finance_ai_help import render_finance_help
 
+from dcf_wacc_ui import render_wacc_inputs, render_wacc_provenance
 from dcf_equity_ui import CLAIM_LABELS, render_dcf_equity_controls
 from dcf_equity import Claim, NumberStatus, ShareQuality
 
@@ -192,7 +193,7 @@ def _render_regression_detail(reg: RegressionSummary, rf_rate: float, ticker: st
 
     m1, m2, m3, m4, m5 = st.columns(5)
     m1.metric("Ke Anual", f"{reg.ke:.2%}")
-    m2.metric("WACC", f"{reg.wacc:.2%}")
+    m2.metric("WACC", f"{reg.wacc:.2%}" if np.isfinite(reg.wacc) else "N/D")
     m3.metric("R² / R² Ajust.", f"{reg.r_squared:.3f} / {reg.adj_r_squared:.3f}")
     m4.metric("Alpha Anualizada", f"{reg.alpha_annual:+.2%}", f"p={reg.alpha_pvalue:.3f}")
     m5.metric("Observaciones (F)", f"{reg.n_obs} m", f"F={reg.f_stat:.2f} (p={reg.f_pvalue:.3f})")
@@ -403,8 +404,8 @@ with dcf_page:
     if usd_market_allowed:
         st.info(
             "**Cotizaciones no incluidas por licencia.** Introduce un precio en USD si quieres comparar con el valor "
-            "intrínseco. El DCF con tasa manual funciona sin cotizaciones. Para ejecutar CAPM, APT y Fama-French, "
-            "introduce un precio y añade un CSV propio con históricos ajustados de la acción y cierres del S&P 500."
+            "intrínseco. El DCF con tasa manual funciona sin cotizaciones. Para ajustar CAPM, APT y Fama-French, añade un CSV propio; "
+            "para aplicar el WACC estimado, completa también las entradas de capital, deuda y Kd."
         )
     else:
         reason = (f'Las cuentas seleccionadas están en {company.reporting_currency} y los datos de mercado admitidos en USD.'
@@ -460,7 +461,7 @@ with dcf_page:
 
     with st.sidebar:
         # --- 2. Sobrescritura de parámetros financieros ---
-        with st.expander("2. Parámetros Financieros (Rf, Kd, T, FCF)", expanded=False):
+        with st.expander("2. Parámetros financieros (Rf y flujo histórico)", expanded=False):
             rf_pct = st.number_input(
                 f"Tasa libre de riesgo Rf (%) [{company.rf_source}]",
                 min_value=0.0,
@@ -468,26 +469,11 @@ with dcf_page:
                 value=round(_clamp(company.rf_rate * 100.0, 0.0, 15.0), 2),
                 step=0.05, disabled=not usd_market_allowed,
             )
-            kd_pct = st.number_input(
-                "Coste de la deuda Kd (%) (override TIR bonos)",
-                min_value=0.0,
-                max_value=25.0,
-                value=round(_clamp(company.cost_of_debt_est * 100.0, 0.0, 25.0), 2),
-                step=0.10, disabled=not usd_market_allowed,
-            )
-            tax_pct = st.number_input(
-                "Tasa impositiva efectiva T (%)",
-                min_value=0.0,
-                max_value=50.0,
-                value=round(_clamp(company.effective_tax_rate * 100.0, 0.0, 50.0), 2),
-                step=0.50, disabled=not usd_market_allowed,
-            )
             if np.isfinite(company.fcf_base):
                 st.caption(f'CFO − CapEx descriptivo ({company.sec_period.selected.mode}, cierre {company.sec_period.selected.end}): {company.fcf_base / 1e6:,.2f} M {company.currency}. No es una base automática FCFF ni FCFE.')
 
         rf_used = rf_pct / 100.0
-        kd_used = kd_pct / 100.0
-        tax_used = tax_pct / 100.0
+        wacc_inputs, wacc_meta = render_wacc_inputs(company, quote, as_of, usd_market_allowed)
         # --- 3. Proyección de FCF y Valor Terminal ---
         st.header("3. Proyección DCF (5 años)")
         flow_type = st.radio('Flujo que vas a descontar', list(FlowType), index=0,
@@ -678,14 +664,12 @@ with dcf_page:
     # ---------------------------------------------------------------------------
     # Ejecución de Modelos de Descuento y Motor DCF (recálculo instantáneo)
     # ---------------------------------------------------------------------------
-    has_cap = np.isfinite(company.market_cap) and company.market_cap > 0
-    p = company.sec_period
-    usd_debt = p is not None and p.debt is not None and p.debt.unit == VISITOR_MARKET_CURRENCY
-    can_regress = (usd_market_allowed and usd_debt and as_of == today and has_cap
-                   and np.isfinite(company.total_debt) and not bundle.stock_returns.empty)
+    can_regress = usd_market_allowed and as_of == today and not bundle.stock_returns.empty
+    kd_used, tax_used = wacc_inputs.kd, wacc_inputs.usable_tax_rate
+    wacc_e, wacc_d = wacc_inputs.equity, wacc_inputs.debt
     if can_regress:
         reg_capm = run_capm(
-            bundle, rf_used, erp_used, kd_used, tax_used, company.market_cap, company.total_debt
+            bundle, rf_used, erp_used, kd_used, tax_used, wacc_e, wacc_d
         )
         reg_apt = run_apt(
             bundle,
@@ -693,23 +677,21 @@ with dcf_page:
             apt_premia,
             kd_used,
             tax_used,
-            company.market_cap,
-            company.total_debt,
+            wacc_e,
+            wacc_d,
             include_market=apt_include_mkt,
             erp_for_market=erp_used,
         )
         reg_ff5 = run_ff5(
-            bundle, rf_used, ff_premia, kd_used, tax_used, company.market_cap, company.total_debt
+            bundle, rf_used, ff_premia, kd_used, tax_used, wacc_e, wacc_d
         )
     else:
         if currency_block:
             missing = currency_block
         elif as_of < today:
             missing = "Corte histórico: no hay factores retrospectivos verificados; el modo manual sigue disponible."
-        elif not usd_debt:
-            missing = "No se usa el WACC automático: falta deuda financiera verificable del cierre en USD."
         else:
-            missing = "Aporta un CSV válido y un precio fechado o capitalización de referencia para ajustar y descontar con el modelo."
+            missing = "Aporta un CSV válido para ajustar el modelo. El WACC requiere entradas adicionales."
         reg_capm, reg_apt, reg_ff5 = [RegressionSummary(n, False, missing) for n in ("CAPM", "APT (Macro)", "Fama-French 5F")]
     dcf_results: List[DCFResult] = []
     options = [(r.model_name, r.ke, r.wacc, r.available, r.error_message) for r in (reg_capm, reg_apt, reg_ff5)]
@@ -719,6 +701,8 @@ with dcf_page:
         options.append((manual_label, manual if flow_type is FlowType.FCFE else np.nan,
                         manual if flow_type is FlowType.FCFF else np.nan, True, None))
     for name, ke, wacc, available, error in options:
+        if available and name != manual_label and flow_type is FlowType.FCFF and wacc_inputs.issue:
+            available, error = False, wacc_inputs.issue
         if not available:
             dcf_results.append(DCFResult(model_name=name, valid=False, error_message=error,
                                          ke=np.nan, wacc=np.nan, terminal_growth=terminal_g, flow_type=flow_type,
@@ -955,6 +939,7 @@ with dcf_page:
     # ---------------------------------------------------------------------------
     with tab_models:
         render_finance_help('models','dcf_models')
+        render_wacc_provenance(company, wacc_inputs, wacc_meta)
         avail_regs = [r for r in (reg_capm, reg_apt, reg_ff5) if r.available]
         if avail_regs:
             c_w1, c_w2 = st.columns([1.4, 1.0])
@@ -977,7 +962,7 @@ with dcf_page:
                         x=names,
                         y=[r.wacc * 100.0 for r in avail_regs],
                         marker_color="#059669",
-                        text=[f"{r.wacc:.2%}" for r in avail_regs],
+                        text=[f"{r.wacc:.2%}" if np.isfinite(r.wacc) else "" for r in avail_regs],
                         textposition="outside",
                     )
                 )
@@ -987,7 +972,7 @@ with dcf_page:
                         x=names,
                         y=[r.after_tax_kd * 100.0 for r in avail_regs],
                         marker_color="#F59E0B",
-                        text=[f"{r.after_tax_kd:.2%}" for r in avail_regs],
+                        text=[f"{r.after_tax_kd:.2%}" if np.isfinite(r.after_tax_kd) else "" for r in avail_regs],
                         textposition="outside",
                     )
                 )
@@ -1002,22 +987,25 @@ with dcf_page:
                 st.plotly_chart(fig_wacc, width="stretch")
 
             with c_w2:
-                w_e = avail_regs[0].weight_e
-                w_d = avail_regs[0].weight_d
-                fig_pie = go.Figure(
-                    go.Pie(
-                        labels=["Capital Propio (E)", "Deuda Total (D)"],
-                        values=[company.market_cap, company.total_debt],
-                        hole=0.55,
-                        marker_colors=["#2563EB", "#F59E0B"],
+                if np.isfinite(wacc_e) and np.isfinite(wacc_d):
+                    w_e = avail_regs[0].weight_e
+                    w_d = avail_regs[0].weight_d
+                    fig_pie = go.Figure(
+                        go.Pie(
+                            labels=["Capital Propio (E)", "Deuda de la estimación (D)"],
+                            values=[wacc_e, wacc_d],
+                            hole=0.55,
+                            marker_colors=["#2563EB", "#F59E0B"],
+                        )
                     )
-                )
-                fig_pie.update_layout(
-                    title=f"Estructura de Capital (E/V = {w_e:.1%} | D/V = {w_d:.1%})",
-                    height=340,
-                    margin=dict(t=45, b=20, l=20, r=20),
-                )
-                st.plotly_chart(fig_pie, width="stretch")
+                    fig_pie.update_layout(
+                        title=f"Estructura de Capital (E/V = {w_e:.1%} | D/V = {w_d:.1%})",
+                        height=340,
+                        margin=dict(t=45, b=20, l=20, r=20),
+                    )
+                    st.plotly_chart(fig_pie, width="stretch")
+                else:
+                    st.caption("Pesos E/D: N/D hasta completar los datos del WACC.")
 
         sub_capm, sub_apt, sub_ff5 = st.tabs(["CAPM", "APT (Macroeconómico)", "Fama-French 5 Factores"])
         with sub_capm:
@@ -1173,9 +1161,9 @@ with dcf_page:
                     (f"Acciones para valoración ({share_label})", f"{company.diluted_shares / 1e6:,.2f}M" if np.isfinite(company.diluted_shares) else "N/D"),
                     ("Deuda total financiera (D)", _fmt_big_number(company.total_debt, sym)),
                     ("Caja y activos líquidos SEC, no caja excedentaria", _fmt_big_number(company.cash_and_equivalents, sym)),
-                    ("Gastos financieros (último año)", _fmt_big_number(company.interest_expense, sym)),
-                    ("Kd de los modelos automáticos", f"{kd_used:.2%}" if can_regress else "N/D: no aplicado"),
-                    ("Tasa impositiva T de los modelos automáticos", f"{tax_used:.2%}" if can_regress else "N/D: no aplicada"),
+                    ("Intereses contables (último FY compatible)", _fmt_big_number(company.wacc_accounting.interest.value, sym) if company.wacc_accounting.interest else "N/D"),
+                    ("Kd aportado para WACC", f"{kd_used:.2%}" if np.isfinite(kd_used) else "N/D: no aplicado"),
+                    ("Ajuste fiscal efectivo del WACC", f"{tax_used:.2%}" if np.isfinite(kd_used) else "N/D: no aplicado"),
                     ("Rf de los modelos automáticos", f"{rf_used:.2%}" if can_regress else "N/D: no aplicada"),
                     ("Mes observado Rf (si hay GS10)",str(company.rf_observation_date or "N/D")),
                     ("Fecha del precio manual",str(company.reference_price_date or "N/D")),
