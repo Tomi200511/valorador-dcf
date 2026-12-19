@@ -7,3 +7,4 @@ streamlit>=1.68.0
 plotly>=5.20.0
 matplotlib>=3.8.0
 setuptools>=69.0.0
+exchange-calendars==4.13.4

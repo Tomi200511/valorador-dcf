@@ -30,7 +30,7 @@ from data_loader import (
 )
 from mercado_inicio import render_market_home
 from mesa_view import render_mesa
-from visitor_prices import attach_visitor_prices
+from visitor_prices import CSV_HEADER, attach_visitor_prices
 from finance_ai_help import render_finance_help
 
 from dcf_wacc_ui import render_wacc_inputs, render_wacc_provenance
@@ -262,8 +262,8 @@ def _render_regression_detail(reg: RegressionSummary, rf_rate: float, ticker: st
                 )
             )
             fig_sc.update_layout(
-                title=f"Línea Característica (SCL): {ticker} vs S&P 500",
-                xaxis_title="Exceso de retorno S&P 500 (Rm - Rf, % mensual)",
+                title=f"Línea Característica (SCL): {ticker} vs S&P 500 Total Return",
+                xaxis_title="Exceso del S&P 500 Total Return (Rm - Rf, % mensual)",
                 yaxis_title=f"Exceso de retorno {ticker} (Ri - Rf, % mensual)",
                 height=370,
                 margin=dict(t=45, b=40, l=40, r=20),
@@ -426,12 +426,19 @@ with dcf_page:
         with price_columns[2]:
             estimate_cap = st.number_input("Capitalización de referencia (millones USD, opcional)", min_value=0.01, value=None, step=100.0,
                                           key=f"marketcap_{ticker_input}_{as_of}", help="Si no la introduces, se puede estimar con tu precio fechado y el último conteo básico SEC disponible. Sus fechas se muestran por separado.", disabled=not usd_market_allowed)
-        st.caption("CSV: date,ticker,stock_adjusted_close,sp500_close (en USD y punto decimal). Usa fechas AAAA-MM-DD y varios años de cierres mensuales consecutivos; para 60 retornos se necesitan 61 cierres. No se presupone que un cierre histórico sea el precio de hoy.")
-        approved_csv = st.checkbox("Tengo derecho a usar estas series en la herramienta", key=f"rights_{ticker_input}", disabled=not usd_market_allowed)
-        price_csv = st.file_uploader("Histórico propio (CSV)", type=["csv"], max_upload_size=1, disabled=not usd_market_allowed or not approved_csv, key=f"csv_{ticker_input}")
-        if usd_market_allowed and approved_csv and price_csv is not None:
+        csv_allowed = usd_market_allowed and bool(company.listing_exchange)
+        st.caption(f'CSV: `{CSV_HEADER}`. Usa fechas AAAA-MM-DD y **niveles**, no porcentajes. Incluye el último cierre real de cada mes completo. Para 60 retornos se necesitan 61 cierres consecutivos.')
+        st.caption('Ambas series deben estar en USD y reflejar dividendos brutos reinvertidos; la acción también debe estar ajustada por splits. Usa el S&P 500 Total Return, no el S&P 500 de precio ni un ETF. La app comprueba el calendario, pero no puede certificar el origen ni el ajuste del archivo.')
+        if usd_market_allowed and not company.listing_exchange:
+            st.info('No se pudo verificar un único mercado de cotización NYSE/Nasdaq para este ticker. El DCF manual sigue disponible.')
+        st.download_button('Descargar cabecera CSV',CSV_HEADER+'\n',file_name='plantilla-retorno-total.csv',mime='text/csv',disabled=not csv_allowed)
+        approved_csv = st.checkbox('Tengo derecho a usar estas series en la herramienta', key=f"rights_{ticker_input}", disabled=not csv_allowed)
+        total_return_confirmed = st.checkbox('Confirmo que las dos series son niveles USD de retorno total bruto', key=f'tr_basis_{ticker_input}', disabled=not csv_allowed)
+        price_csv = st.file_uploader("Histórico propio (CSV)", type=["csv"], max_upload_size=1, disabled=not csv_allowed or not approved_csv or not total_return_confirmed, key=f"csv_{ticker_input}")
+        if csv_allowed and approved_csv and total_return_confirmed and price_csv is not None:
             try:
-                bundle = attach_visitor_prices(bundle, price_csv.getvalue(), ticker_input)
+                bundle = attach_visitor_prices(bundle, price_csv.getvalue(), ticker_input, security_exchange=company.listing_exchange,
+                                               as_of=as_of,total_return_confirmed=total_return_confirmed)
                 if as_of==today:
                     with st.spinner("Consultando factores macro y Fama-French para los modelos…"):
                         factor_bundle = load_public_factors()
@@ -440,8 +447,7 @@ with dcf_page:
                                      status={**bundle.status, **factor_bundle.status}, warnings=factor_bundle.warnings)
                     st.success("Histórico válido para esta sesión. Los modelos verifican las observaciones que coinciden con sus factores.")
                 else:
-                    # Until the later vintage/return-contract work, historical CSV is
-                    # not used for either charts or automatically estimated discount rates.
+                    # No verified point-in-time factor vintages for an historical DCF cutoff.
                     bundle=replace(bundle,stock_returns=bundle.stock_returns.iloc[:0],market_returns=bundle.market_returns.iloc[:0],
                                    stock_prices_norm=bundle.stock_prices_norm.iloc[:0])
                     st.info("Corte histórico: no se usan el CSV ni factores actuales para estimar tasas retrospectivas. El DCF manual sigue disponible.")
@@ -1144,7 +1150,7 @@ with dcf_page:
                 st.info("No hay histórico de FCF disponible.")
 
         with ch2:
-            st.markdown(f"#### Desempeño del CSV (base 100): {company.ticker} vs S&P 500")
+            st.markdown(f"#### Desempeño del CSV (base 100): {company.ticker} vs S&P 500 Total Return")
             if not bundle.stock_prices_norm.empty:
                 pn = bundle.stock_prices_norm
                 fig_px = go.Figure()
@@ -1152,7 +1158,7 @@ with dcf_page:
                     go.Scatter(x=pn.index, y=pn[company.ticker], name=company.ticker, line=dict(color="#2563EB", width=2.5))
                 )
                 fig_px.add_trace(
-                    go.Scatter(x=pn.index, y=pn["S&P 500"], name="S&P 500", line=dict(color="#64748B", width=2, dash="dash"))
+                    go.Scatter(x=pn.index, y=pn["S&P 500 retorno total"], name="S&P 500 retorno total", line=dict(color="#64748B", width=2, dash="dash"))
                 )
                 fig_px.update_layout(
                     yaxis_title="Índice Base 100",

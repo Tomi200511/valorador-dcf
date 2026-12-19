@@ -38,7 +38,15 @@ Selecciona `main`, `app.py` y Python 3.12. En **Advanced settings → Secrets**,
 
 ### Cotizaciones e histórico propios
 
-El motor DCF no rellena automáticamente el precio ni reutiliza un índice de pago. Introduce un precio de referencia en USD para ver la diferencia frente al valor intrínseco. Sin histórico puedes usar **WACC manual** para FCFF o **Ke manual** para FCFE: no son tasas estimadas por regresión. Para usar CAPM, APT macro y Fama-French, aporta también un CSV con cierres de meses consecutivos (61 cierres dan 60 retornos), en USD, con la cabecera `date,ticker,stock_adjusted_close,sp500_close`. Usa cierres de acción ajustados por splits y dividendos y cierres del índice S&P 500, no de un ETF. Los modelos necesitan suficientes meses compartidos con sus factores. El Ke no depende de la estructura de capital. El CSV y el precio se usan solo en la propia sesión, sin caché compartida ni descarga pública. No aportes datos que no tengas derecho a usar.
+El motor DCF no rellena automáticamente el precio ni reutiliza un índice de pago. Introduce un precio de referencia en USD para comparar con el valor intrínseco. Sin histórico, usa **WACC manual** para FCFF o **Ke manual** para FCFE. El CSV no reemplaza la cotización de referencia. Para CAPM, APT y Fama-French, aporta niveles mensuales de retorno total de meses consecutivos (61 cierres dan 60 retornos).
+
+```csv
+date,ticker,stock_total_return_level,sp500_total_return_level
+```
+
+- Usa niveles positivos en USD de retorno total bruto para ambas series, con dividendos reinvertidos. Ajusta la acción por splits y dividendos, con metodología compatible con el índice. Usa **S&P 500 Total Return**, no un índice de precio, un ETF, ni retornos en porcentaje. La app no certifica el proveedor o los ajustes del archivo; esa base se declara al importar. El formato anterior con `sp500_close` no acredita retorno total; descarga la nueva cabecera y vuelve a exportar las dos series correctas, no cambies solo el nombre a una serie de precio.
+- La app exige las fechas de cierre real de NYSE/Nasdaq, según el mercado del emisor identificado en EDGAR, y no usa cierres de meses abiertos ni rellena huecos. Si envías datos diarios, se toma únicamente el último cierre real de cada mes incluido. Día no hábil o un mes sin ese cierre produce un aviso. Para el calendario de referencia se usa [exchange_calendars](https://github.com/gerrymanoim/exchange_calendars). Consulta la [metodología oficial de retorno total del índice](https://www.spglobal.com/spdji/en/documents/methodologies/methodology-index-math.pdf?force_download=true).
+- Ke no depende de la estructura de capital. Los modelos requieren meses compartidos con sus factores y son exploratorios. El archivo y el precio se usan solo en tu sesión. No aportes datos que no tengas derecho a usar.
 
 ### WACC: procedencia y escudo fiscal
 

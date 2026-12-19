@@ -66,6 +66,7 @@ class CompanyFundamentals:
     rf_observation_date: date | None = None
     reference_price_date: date | None = None
     reporting_currency: str | None = None
+    listing_exchange: str | None = None
 
 
 @dataclass
@@ -174,6 +175,9 @@ def fetch_company_fundamentals(ticker: str, *, as_of: date | None = None) -> Com
     fcf_base=selected.descriptive_cfo_less_capex if selected else np.nan
     if selected and fcf_base<=0: warnings.append('El CFO − CapEx descriptivo es cero o negativo; no se usa como flujo automático.')
     shares=result.market_shares
+    tickers, exchanges = sub.get('tickers',[]), sub.get('exchanges',[])
+    exchange = (exchanges[0] if len(tickers)==len(exchanges)==1 and str(tickers[0]).upper()==ticker
+                and exchanges[0] in {'Nasdaq','NYSE'} else None)
     return CompanyFundamentals(ticker,result.name,model_ccy,'N/D',result.industry,0.0,np.nan,dilution,debt,cash,descriptive_rates,
                                rf_rate,rf_source,historical,cagr,fcf_base,
                                shares.value if shares else None, f'https://www.sec.gov/edgar/browse/?CIK={result.cik}',warnings,
@@ -181,7 +185,7 @@ def fetch_company_fundamentals(ticker: str, *, as_of: date | None = None) -> Com
                                market_shares_filed=shares.filing.filed if shares else None,
                                market_shares_url=shares.filing.url if shares else None,
                                annual_average_shares_fy=annual.period if annual else None, rf_observation_date=rf_on,
-                               reporting_currency=reporting_ccy)
+                               reporting_currency=reporting_ccy, listing_exchange=exchange)
 
 
 @dataclass(frozen=True)
