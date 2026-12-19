@@ -1,0 +1,25 @@
+# Local settings and credentials (only .env.example may be versioned).
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+*.pem
+*.key
+*.p12
+*.pfx
+/credentials/
+/local/
+/data-private/
+
+# Python and local tooling.
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+venv/
+.coverage*
+htmlcov/
+node_modules/
+.DS_Store

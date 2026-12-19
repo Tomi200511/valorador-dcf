@@ -11,6 +11,7 @@ Ejecución:
 from __future__ import annotations
 
 from dataclasses import replace
+import platform
 from pathlib import Path
 from typing import Dict, List
 
@@ -19,6 +20,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from build_info import build_fingerprint
 from data_loader import (
     CompanyFundamentals,
     MarketBundle,
@@ -1172,6 +1174,9 @@ with dcf_page:
 
         # Instantánea de inputs y estado de APIs
         st.markdown("#### Resumen de Inputs Extraídos y Estado de Fuentes")
+        with st.expander('Versión ejecutada del DCF',expanded=False):
+            st.caption(f'Compilación DCF: {build_fingerprint()} · Python {platform.python_version()} · Streamlit {st.__version__}.')
+            st.caption('El identificador cubre el código del DCF y su archivo de dependencias; se puede cotejar con el registro de pruebas del repositorio.')
         ic1, ic2 = st.columns(2)
         with ic1:
             snap_df = pd.DataFrame(

@@ -32,6 +32,21 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
+### Pruebas y versiones
+
+La app instala `requirements.txt`, con versiones y hashes de las distribuciones comprobadas. `requirements.in` recoge las dependencias directas. Para reproducir la verificación en Python 3.12 y Node 22:
+
+```bash
+python -m pip install --require-hashes -r requirements.txt -r requirements-test.txt
+python -m pytest -q
+node --test test_mesa_*.js test_mesa_scenario.cjs
+python build_info.py
+```
+
+GitHub Actions ejecuta las mismas pruebas en `main` y en las propuestas de cambios; no requiere credenciales ni llama a servicios de clientes. La prueba externa opcional solo corre si se configura explícitamente un fixture. En la app, **Sensibilidad y Datos Históricos → Versión ejecutada del DCF** muestra el mismo identificador de código y dependencias, más las versiones efectivas de Python y Streamlit. Ese identificador cubre el DCF, no el contenido de la Mesa ni la configuración del servidor.
+
+Guarda las credenciales de Streamlit en Secrets y usa `.env` o `.streamlit/secrets.toml` solo en local. Guarda los CSV privados fuera del repositorio, por ejemplo en `data-private/`. No publiques capturas o logs con claves. Los archivos de configuración local se excluyen con `.gitignore`.
+
 ### Streamlit Community Cloud
 
 Selecciona `main`, `app.py` y Python 3.12. En **Advanced settings → Secrets**, añade una línea TOML `SEC_CONTACT_EMAIL = "<correo de contacto del proyecto>"` con tu correo de contacto real. La aplicación usa ese valor solo en la cabecera User-Agent que pide la SEC. No lo publiques en GitHub. Las cuentas se descargan desde los endpoints oficiales de [SEC EDGAR](https://www.sec.gov/search-filings/edgar-application-programming-interfaces), con límites de tamaño, tiempo y frecuencia.
