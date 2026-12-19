@@ -3,7 +3,7 @@ discount_models.py
 ------------------
 Cálculo comparativo del coste del capital propio (Ke) y WACC bajo tres enfoques:
 1. CAPM (regresión OLS de retornos excedentes).
-2. APT (regresión OLS múltiple contra sorpresas macroeconómicas de FRED).
+2. APT (regresión OLS múltiple contra cambios macroeconómicos de FRED).
 3. Fama-French 5 Factores (proxy multifactorial vía Kenneth French Data Library).
 """
 
@@ -14,15 +14,15 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
-import statsmodels.api as sm
 
 from data_loader import MarketBundle
 from dcf_wacc import calculate_wacc
+from dcf_regression import exact_finite_segments, fit_hac
 
 FF5_COLS = ["Mkt-RF", "SMB", "HML", "RMW", "CMA"]
 
 APT_LABELS = {
-    "CPI_Surprise": "Sorpresa Inflación (Δ CPI)",
+    "CPI_Inflation_Change": "Cambio de la inflación mensual",
     "Term_Spread_Chg": "Curva de Tipos (Δ 10Y-2Y)",
     "INDPRO_Growth": "Producción Industrial (INDPRO)",
     "Credit_Spread_Chg": "Spread Crédito (Δ BAA-10Y)",
@@ -61,32 +61,29 @@ class RegressionSummary:
     after_tax_kd: float = 0.0
     ols_data: Optional[pd.DataFrame] = None
     warnings: List[str] = field(default_factory=list)
+    hac_lags: int | None = None
+    condition_index: float | None = None
+    sample_period: tuple[str,str] | None = None
+    rf_basis: str = ""
 
 
-def _get_historical_monthly_rf(
-    bundle: MarketBundle,
-    target_index: pd.PeriodIndex,
-    fallback_rf_annual: float,
-) -> pd.Series:
-    """
-    Construye la serie histórica mensual de Rf alineada a target_index.
-    Prioridad: RF de Fama-French (T-Bill 1M exacto) -> GS10/12 -> Rf constante.
-    """
+def _get_historical_monthly_rf(bundle: MarketBundle, target_index: pd.PeriodIndex) -> tuple[pd.Series,str]:
+    """Select one reference, never impute missing months or use prospective Rf historically."""
     if not bundle.ff5_factors.empty and "RF" in bundle.ff5_factors.columns:
-        rf_s = bundle.ff5_factors["RF"].reindex(target_index)
-        if rf_s.notna().sum() >= max(6, int(0.8 * len(target_index))):
-            return rf_s.ffill().bfill()
-
+        ff = bundle.ff5_factors["RF"].reindex(target_index)
+        if ff.notna().sum() >= max(24, int(.8 * len(target_index))):
+            return ff, "RF mensual realizado de Kenneth French (serie publicada después del mes; uso retrospectivo)"
     if bundle.fred_gs10 is not None and not bundle.fred_gs10.empty:
-        gs10_m = ((1.0 + bundle.fred_gs10) ** (1.0 / 12.0) - 1.0).reindex(target_index)
-        if gs10_m.notna().sum() >= max(6, int(0.8 * len(target_index))):
-            return gs10_m.ffill().bfill()
+        gs10 = bundle.fred_gs10.replace([np.inf,-np.inf],np.nan)
+        gs10 = gs10.where(gs10 > -1)
+        # The monthly GS10 observation can be published after its calendar close.
+        # Two months' separation is a conservative approximation, not a vintage.
+        gs10.index = gs10.index + 2
+        return ((1.0 + gs10) ** (1.0 / 12.0) - 1.0).reindex(target_index), "GS10 observado dos meses antes y convertido a tasa mensual; proxy, no T-bill ni vintage certificado"
+    return pd.Series(np.nan,index=target_index,dtype=float), "N/D: falta una serie histórica de Rf"
 
-    const_m = (1.0 + fallback_rf_annual) ** (1.0 / 12.0) - 1.0
-    return pd.Series(const_m, index=target_index, dtype=float)
 
-
-def _safe_float(val: object, default: float = 0.0) -> float:
+def _safe_float(val: object, default: float = np.nan) -> float:
     """Convierte estadísticos de statsmodels (que pueden ser None/NaN) a float seguro."""
     try:
         f = float(val)  # type: ignore[arg-type]
@@ -95,16 +92,16 @@ def _safe_float(val: object, default: float = 0.0) -> float:
         return default
 
 
-def estimate_historical_erp(bundle: MarketBundle, rf_annual: float) -> float:
-    """Estima la Prima de Riesgo de Mercado anualizada histórica (Rm - Rf)."""
+def estimate_historical_erp(bundle: MarketBundle) -> float | None:
+    """Arithmetic annualization on exact observations, not a forward rate."""
     if bundle.stock_returns.empty or bundle.market_returns.empty:
-        return 0.05
-    rf_m = _get_historical_monthly_rf(bundle, bundle.market_returns.index, rf_annual)
-    df = pd.concat([bundle.market_returns.rename("rm"), rf_m.rename("rf")], axis=1).dropna()
-    if df.empty:
-        return 0.05
-    # Anualización aritmética estándar en modelos lineales de primas
-    return float((df["rm"] - df["rf"]).mean() * 12.0)
+        return None
+    rf_m,_ = _get_historical_monthly_rf(bundle,bundle.market_returns.index)
+    try:
+        df = exact_finite_segments(pd.concat([bundle.market_returns.rename('rm'),rf_m.rename('rf')],axis=1), 'ERP', 24, [])
+    except ValueError:
+        return None
+    return float((df['rm'] - df['rf']).mean() * 12.0)
 
 
 def estimate_ff5_historical_premia(
@@ -154,42 +151,26 @@ def run_capm(
         )
 
     idx = bundle.stock_returns.index.intersection(bundle.market_returns.index)
-    rf_m = _get_historical_monthly_rf(bundle, idx, rf_annual)
-    df = pd.concat(
-        [
-            bundle.stock_returns.rename("ri"),
-            bundle.market_returns.rename("rm"),
-            rf_m.rename("rf"),
-        ],
-        axis=1,
-    ).dropna()
-
-    if len(df) < 12:
-        return RegressionSummary(
-            model_name="CAPM",
-            available=False,
-            error_message=f"Observaciones insuficientes para CAPM ({len(df)} meses; mínimo 12).",
-        )
-
+    rf_m,rf_basis = _get_historical_monthly_rf(bundle, idx)
     warnings: List[str] = []
+    try:
+        df = exact_finite_segments(pd.concat([bundle.stock_returns.rename('ri'),bundle.market_returns.rename('rm'),rf_m.rename('rf')],axis=1), 'CAPM',24,warnings)
+        df['ri_excess'] = df['ri'] - df['rf']
+        df['rm_excess'] = df['rm'] - df['rf']
+        ols,lags,condition = fit_hac(df['ri_excess'],df[['rm_excess']],24)
+    except ValueError as exc:
+        return RegressionSummary('CAPM',False,str(exc))
     if len(df) < 36:
-        warnings.append(f"Muestra corta para Beta CAPM ({len(df)} meses). Se recomienda >= 36-60 meses.")
-
-    df["ri_excess"] = df["ri"] - df["rf"]
-    df["rm_excess"] = df["rm"] - df["rf"]
-
-    y = df["ri_excess"]
-    X = sm.add_constant(df[["rm_excess"]], has_constant="add")
-    ols = sm.OLS(y, X).fit()
+        warnings.append(f'Muestra corta para beta CAPM ({len(df)} meses). Se recomiendan 36–60 meses.')
 
     beta = float(ols.params["rm_excess"])
     se = float(ols.bse["rm_excess"])
-    tval = _safe_float(ols.tvalues["rm_excess"], 0.0)
-    pval = _safe_float(ols.pvalues["rm_excess"], 1.0)
+    tval = _safe_float(ols.tvalues["rm_excess"])
+    pval = _safe_float(ols.pvalues["rm_excess"])
 
     alpha_m = float(ols.params["const"])
     alpha_a = (1.0 + alpha_m) ** 12 - 1.0
-    alpha_p = _safe_float(ols.pvalues["const"], 1.0)
+    alpha_p = _safe_float(ols.pvalues["const"])
 
     contrib_ke = beta * float(erp)
     ke = float(rf_annual) + contrib_ke
@@ -219,8 +200,8 @@ def run_capm(
         n_obs=int(ols.nobs),
         r_squared=_safe_float(ols.rsquared, 0.0),
         adj_r_squared=_safe_float(ols.rsquared_adj, 0.0),
-        f_stat=_safe_float(ols.fvalue, 0.0),
-        f_pvalue=_safe_float(ols.f_pvalue, 1.0),
+        f_stat=_safe_float(ols.fvalue),
+        f_pvalue=_safe_float(ols.f_pvalue),
         alpha_monthly=alpha_m,
         alpha_annual=alpha_a,
         alpha_pvalue=alpha_p,
@@ -232,6 +213,7 @@ def run_capm(
         after_tax_kd=kd_net,
         ols_data=df[["rm_excess", "ri_excess"]].copy(),
         warnings=warnings,
+        hac_lags=lags, condition_index=condition, sample_period=(str(df.index[0]),str(df.index[-1])), rf_basis=rf_basis,
     )
 
 
@@ -248,7 +230,7 @@ def run_apt(
 ) -> RegressionSummary:
     """
     Modelo APT Macroeconómico:
-    Regresión OLS múltiple de los retornos excedentes frente a sorpresas macro (FRED).
+    Regresión OLS múltiple de los retornos excedentes frente a cambios macro rezagados (FRED).
 
     Nota de escalado cuantitativo:
     Cada factor macro k se reescala como: F_norm_k = ((F_k - mu_k) / sigma_k) * sigma_mkt.
@@ -264,7 +246,7 @@ def run_apt(
         )
 
     macro_cols = [
-        c for c in ["CPI_Surprise", "Term_Spread_Chg", "INDPRO_Growth", "Credit_Spread_Chg"]
+        c for c in ["CPI_Inflation_Change", "Term_Spread_Chg", "INDPRO_Growth", "Credit_Spread_Chg"]
         if c in bundle.fred_macro.columns
     ]
     if not macro_cols:
@@ -275,26 +257,23 @@ def run_apt(
         )
 
     idx = bundle.stock_returns.index.intersection(bundle.fred_macro.index)
-    rf_m = _get_historical_monthly_rf(bundle, idx, rf_annual)
+    rf_m,rf_basis = _get_historical_monthly_rf(bundle, idx)
 
     parts = [bundle.stock_returns.rename("ri"), rf_m.rename("rf"), bundle.fred_macro[macro_cols]]
-    if include_market and not bundle.market_returns.empty:
-        parts.append(bundle.market_returns.rename("rm"))
+    if include_market:
+        if bundle.market_returns.empty:
+            return RegressionSummary('APT (Macro)',False,'Falta el factor de mercado solicitado.')
+        parts.append(bundle.market_returns.rename('rm'))
+    warnings = ['Primas λ manuales anuales. No están estimadas por la regresión de esta acción.']
+    min_obs = 36
+    try:
+        df = exact_finite_segments(pd.concat(parts,axis=1),'APT',min_obs,warnings)
+    except ValueError as exc:
+        return RegressionSummary('APT (Macro)',False,str(exc))
+    if len(df) < 48:
+        warnings.append(f'Muestra reducida para regresión múltiple APT ({len(df)} meses).')
 
-    df = pd.concat(parts, axis=1).dropna()
-    min_obs = len(macro_cols) + (1 if include_market else 0) + 8
-    if len(df) < min_obs:
-        return RegressionSummary(
-            model_name="APT (Macro)",
-            available=False,
-            error_message=f"Observaciones insuficientes para APT ({len(df)} meses; mínimo {min_obs}).",
-        )
-
-    warnings: List[str] = []
-    if len(df) < 42:
-        warnings.append(f"Muestra reducida para regresión múltiple APT ({len(df)} meses).")
-
-    # Desviación típica de referencia (mercado) para escalar las sorpresas macro
+    # Desviación típica de referencia (mercado) para escalar los cambios macro
     if "rm" in df.columns:
         mkt_excess = df["rm"] - df["rf"]
         sigma_mkt = float(mkt_excess.std(ddof=1))
@@ -305,6 +284,7 @@ def run_apt(
 
     if not np.isfinite(sigma_mkt) or sigma_mkt <= 0:
         sigma_mkt = 0.045
+        warnings.append("Volatilidad de mercado N/D; escala macro exploratoria con un supuesto mensual del 4,5%.")
 
     y = df["ri"] - df["rf"]
 
@@ -334,8 +314,10 @@ def run_apt(
             error_message="Ningún factor macroeconómico tuvo varianza válida para ejecutar OLS.",
         )
 
-    X = sm.add_constant(X_norm[used_cols], has_constant="add")
-    ols = sm.OLS(y, X).fit()
+    try:
+        ols,lags,condition = fit_hac(y,X_norm[used_cols],min_obs)
+    except ValueError as exc:
+        return RegressionSummary('APT (Macro)',False,str(exc))
 
     rows = []
     total_risk_premium = 0.0
@@ -343,8 +325,8 @@ def run_apt(
         b_norm = float(ols.params[col])
         b_raw = b_norm * scale_ratios[col]
         se = float(ols.bse[col])
-        tval = _safe_float(ols.tvalues[col], 0.0)
-        pval = _safe_float(ols.pvalues[col], 1.0)
+        tval = _safe_float(ols.tvalues[col])
+        pval = _safe_float(ols.pvalues[col])
         prem = float(erp_for_market if col == "Mkt-RF" else macro_premia.get(col, 0.0))
         contrib = b_norm * prem
         total_risk_premium += contrib
@@ -363,7 +345,7 @@ def run_apt(
 
     alpha_m = float(ols.params["const"])
     alpha_a = (1.0 + alpha_m) ** 12 - 1.0
-    alpha_p = _safe_float(ols.pvalues["const"], 1.0)
+    alpha_p = _safe_float(ols.pvalues["const"])
 
     ke = float(rf_annual) + total_risk_premium
     wacc, w_e, w_d, kd_net = calculate_wacc(ke, kd, tax_rate, equity_value, total_debt)
@@ -387,8 +369,8 @@ def run_apt(
         n_obs=int(ols.nobs),
         r_squared=_safe_float(ols.rsquared, 0.0),
         adj_r_squared=_safe_float(ols.rsquared_adj, 0.0),
-        f_stat=_safe_float(ols.fvalue, 0.0),
-        f_pvalue=_safe_float(ols.f_pvalue, 1.0),
+        f_stat=_safe_float(ols.fvalue),
+        f_pvalue=_safe_float(ols.f_pvalue),
         alpha_monthly=alpha_m,
         alpha_annual=alpha_a,
         alpha_pvalue=alpha_p,
@@ -400,6 +382,7 @@ def run_apt(
         after_tax_kd=kd_net,
         ols_data=corr_data,
         warnings=warnings,
+        hac_lags=lags, condition_index=condition, sample_period=(str(df.index[0]),str(df.index[-1])), rf_basis=rf_basis,
     )
 
 
@@ -432,36 +415,23 @@ def run_ff5(
             error_message=f"Faltan columnas en datos Fama-French: {missing_cols}",
         )
 
-    df = pd.concat(
-        [bundle.stock_returns.rename("ri"), bundle.ff5_factors[FF5_COLS + ["RF"]]],
-        axis=1,
-    ).dropna()
-
-    if len(df) < 15:
-        return RegressionSummary(
-            model_name="Fama-French 5F",
-            available=False,
-            error_message=(
-                f"Observaciones solapadas insuficientes para FF5 ({len(df)} meses; mínimo 15). "
-                "Ten en cuenta que la librería de Kenneth French suele publicarse con ~1-2 meses de retraso."
-            ),
-        )
-
     warnings: List[str] = []
-    if len(df) < 36:
-        warnings.append(f"Muestra corta para Fama-French 5F ({len(df)} meses).")
-
-    y = df["ri"] - df["RF"]
-    X = sm.add_constant(df[FF5_COLS], has_constant="add")
-    ols = sm.OLS(y, X).fit()
+    rf_basis = 'RF mensual realizado de Kenneth French (serie publicada después del mes; uso retrospectivo)'
+    try:
+        df = exact_finite_segments(pd.concat([bundle.stock_returns.rename('ri'),bundle.ff5_factors[FF5_COLS + ['RF']]],axis=1),'Fama-French 5F',36,warnings)
+        ols,lags,condition = fit_hac(df['ri']-df['RF'],df[FF5_COLS],36)
+    except ValueError as exc:
+        return RegressionSummary('Fama-French 5F',False,str(exc))
+    if len(df) < 48:
+        warnings.append(f'Muestra reducida para Fama-French ({len(df)} meses).')
 
     rows = []
     total_risk_premium = 0.0
     for col in FF5_COLS:
         beta = float(ols.params[col])
         se = float(ols.bse[col])
-        tval = _safe_float(ols.tvalues[col], 0.0)
-        pval = _safe_float(ols.pvalues[col], 1.0)
+        tval = _safe_float(ols.tvalues[col])
+        pval = _safe_float(ols.pvalues[col])
         prem = float(factor_premia.get(col, 0.0))
         contrib = beta * prem
         total_risk_premium += contrib
@@ -480,7 +450,7 @@ def run_ff5(
 
     alpha_m = float(ols.params["const"])
     alpha_a = (1.0 + alpha_m) ** 12 - 1.0
-    alpha_p = _safe_float(ols.pvalues["const"], 1.0)
+    alpha_p = _safe_float(ols.pvalues["const"])
 
     ke = float(rf_annual) + total_risk_premium
     wacc, w_e, w_d, kd_net = calculate_wacc(ke, kd, tax_rate, equity_value, total_debt)
@@ -497,8 +467,8 @@ def run_ff5(
         n_obs=int(ols.nobs),
         r_squared=_safe_float(ols.rsquared, 0.0),
         adj_r_squared=_safe_float(ols.rsquared_adj, 0.0),
-        f_stat=_safe_float(ols.fvalue, 0.0),
-        f_pvalue=_safe_float(ols.f_pvalue, 1.0),
+        f_stat=_safe_float(ols.fvalue),
+        f_pvalue=_safe_float(ols.f_pvalue),
         alpha_monthly=alpha_m,
         alpha_annual=alpha_a,
         alpha_pvalue=alpha_p,
@@ -510,4 +480,5 @@ def run_ff5(
         after_tax_kd=kd_net,
         ols_data=df[FF5_COLS].copy(),
         warnings=warnings,
+        hac_lags=lags, condition_index=condition, sample_period=(str(df.index[0]),str(df.index[-1])), rf_basis=rf_basis,
     )

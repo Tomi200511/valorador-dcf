@@ -16,6 +16,9 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 from pandas_datareader import data as pdr
+from pandas_datareader.fred import FredReader
+from pandas_datareader.famafrench import FamaFrenchReader
+from dcf_regression import align_macro
 from sec_client import edgar_company
 from sec_fundamentals import Company, extract
 from dcf_wacc import AccountingRates, accounting_rates
@@ -218,7 +221,10 @@ def fetch_market_data(
     Solo carga factores macro y Fama-French. Los precios los puede aportar cada visitante.
     """
     ticker = ticker.strip().upper()
-    end_dt = datetime.now()
+    current_month = pd.Period(sec_today(), freq='M')
+    last_completed = current_month - 1
+    end_dt = last_completed.end_time.normalize().to_pydatetime()
+    snapshot = sec_today()
     fred_start = end_dt - timedelta(days=int(years * 365.25 + 540))
     ff_start = end_dt - timedelta(days=int(ff_history_years * 365.25))
 
@@ -237,56 +243,46 @@ def fetch_market_data(
     fred_gs10: Optional[pd.Series] = None
     try:
         def read_series(code):
-            df=pdr.DataReader(code,'fred',start=fred_start,end=end_dt,retry_count=1)
+            df=FredReader(code,start=fred_start,end=end_dt,retry_count=0,timeout=9).read()
             return _to_monthly_period_index(pd.to_numeric(df.iloc[:,0],errors='coerce').dropna())
-        with ThreadPoolExecutor(max_workers=3) as pool:
+        with ThreadPoolExecutor(max_workers=5) as pool:
             jobs={code:pool.submit(read_series,code) for code in (*FRED_MACRO_SERIES,'GS10')}
-            raw_fred_cols={alias:jobs[code].result() for code,alias in FRED_MACRO_SERIES.items()}
             try:
                 fred_gs10=(jobs['GS10'].result()/100.0).rename('GS10')
             except Exception:
                 fred_gs10=None
+            raw_fred_cols={alias:jobs[code].result() for code,alias in FRED_MACRO_SERIES.items()}
 
         macro_raw = pd.DataFrame(raw_fred_cols).sort_index()
-        # Transformación a variaciones / sorpresas macroeconómicas (unidades decimales)
-        macro_trans = pd.DataFrame(index=macro_raw.index)
-        # Sorpresa inflacionaria: cambio en la tasa de inflación mensual
-        macro_trans["CPI_Surprise"] = macro_raw["CPI"].pct_change(fill_method=None).diff()
-        # Cambio en pendiente de la curva 10Y-2Y (bps -> decimal)
-        macro_trans["Term_Spread_Chg"] = (macro_raw["T10Y2Y"] / 100.0).diff()
-        # Crecimiento mensual de la Producción Industrial
-        macro_trans["INDPRO_Growth"] = macro_raw["INDPRO"].pct_change(fill_method=None)
-        # Cambio en diferencial de crédito corporativo Baa-10Y (bps -> decimal)
-        macro_trans["Credit_Spread_Chg"] = (macro_raw["BAA10Y"] / 100.0).diff()
-
-        fred_macro = macro_trans.dropna()
-        status["FRED (Macro APT)"] = f"OK ({len(fred_macro)} meses disponibles)"
-    except Exception as exc:
-        status["FRED (Macro APT)"] = f"Error: {exc}"
-        warnings.append(
-            f"No se pudieron obtener series macro de FRED ({exc}). "
-            "El modelo APT quedará temporalmente deshabilitado hasta recuperar conexión."
-        )
+        fred_macro = align_macro(macro_raw,last_completed)
+        status["FRED (Macro APT)"] = f"Descarga {snapshot}; observación rezagada 1–2 meses, publicación y vintage no certificados."
+    except Exception:
+        status['FRED (Macro APT)'] = 'N/D: no se pudo obtener el conjunto de series macro.'
+        warnings.append('FRED no devolvió el conjunto de series macro. APT no se ajusta con datos incompletos.')
 
     # 3. Factores Fama-French 5F (Kenneth French Data Library)
     ff5_factors = pd.DataFrame()
     try:
-        ff_dict = pdr.DataReader("F-F_Research_Data_5_Factors_2x3", "famafrench", start=ff_start)
+        class SecureFrenchReader(FamaFrenchReader):
+            @property
+            def url(self):
+                return super().url.replace('http://','https://',1)
+        ff_dict = SecureFrenchReader("F-F_Research_Data_5_Factors_2x3", start=ff_start, end=end_dt, retry_count=1, timeout=10).read()
         ff_monthly = ff_dict[0].copy()
         ff_monthly.columns = [str(c).strip() for c in ff_monthly.columns]
         # Valores publicados en puntos porcentuales -> convertir a decimales
         ff_monthly = ff_monthly.apply(pd.to_numeric, errors="coerce") / 100.0
         ff_monthly = _to_monthly_period_index(ff_monthly)
-        ff5_factors = ff_monthly.dropna().sort_index()
+        ff5_factors = ff_monthly.loc[ff_monthly.index <= last_completed].replace([np.inf,-np.inf], np.nan)
+        ff5_factors = ff5_factors.mask(ff5_factors <= -.99).dropna().sort_index()
+        if ff5_factors.empty:
+            raise ValueError('No hay meses completos en el archivo.')
         status["Kenneth French (FF5)"] = (
-            f"OK ({len(ff5_factors)} meses desde {ff5_factors.index.min()})"
+            f"Descarga {snapshot}; {ff5_factors.index.min()} a {ff5_factors.index.max()}. Fecha de publicación por mes y vintage no verificados."
         )
-    except Exception as exc:
-        status["Kenneth French (FF5)"] = f"Error: {exc}"
-        warnings.append(
-            f"No se pudo conectar a Kenneth French Data Library ({exc}). "
-            "El modelo Fama-French 5F quedará temporalmente deshabilitado."
-        )
+    except Exception:
+        status['Kenneth French (FF5)'] = 'N/D: no se pudo obtener el archivo mensual.'
+        warnings.append('Kenneth French no devolvió el archivo mensual. FF5 no se ajusta sin sus factores.')
 
     return MarketBundle(
         stock_returns=stock_returns,

@@ -3,7 +3,7 @@
 Aplicación modular en Python y Streamlit para valorar acciones cotizadas mediante Descuento de Flujos de Caja (DCF), comparando el coste del capital propio ($K_e$) y el WACC bajo tres enfoques:
 
 1. **CAPM**: regresión OLS de excesos de retorno ($R_i - R_f$) frente al S&P 500 ($R_m - R_f$).
-2. **APT (Macroeconómico)**: regresión OLS múltiple frente a sorpresas macroeconómicas descargadas de FRED (`CPIAUCSL`, `T10Y2Y`, `INDPRO`, `BAA10Y`).
+2. **APT (Macroeconómico)**: regresión OLS múltiple frente a cambios macroeconómicos rezagados descargados de FRED (`CPIAUCSL`, `T10Y2Y`, `INDPRO`, `BAA10Y`).
 3. **Fama-French 5 Factores**: regresión OLS múltiple contra `Mkt-RF`, `SMB`, `HML`, `RMW` y `CMA` desde Kenneth French Data Library.
 
 ## Estructura del Proyecto
@@ -62,9 +62,11 @@ La app no usa el promedio diluido del BPA como denominador. Para calcular por ac
 
 ## Notas Técnicas
 
-- **Alineación mensual**: el histórico aportado, FRED y Kenneth French se unifican mediante `PeriodIndex('M')` para evitar desajustes de fechas.
+- **Alineación e inferencia mensual**: se excluyen factores del mes en curso. Se ajustan retornos y factores por mes sin rellenar huecos de Rf ni sustituirlos por la tasa prospectiva. Se usa el tramo consecutivo más largo (mínimo 24 meses CAPM y 36 APT/FF5; empate a favor del más reciente), con errores robustos HAC/Newey–West. Se rechazan regresiones sin rango o gravemente colineales; la beta sigue siendo OLS.
+- **Fechas y revisiones**: CPI y producción industrial entran rezagados dos meses, curva y diferencial uno. Los rezagos se cuentan en calendario; no constituyen una reconstrucción de publicaciones reales. Las series descargadas pueden incorporar revisiones, incluidos los factores de Kenneth French. Se muestra el intervalo usado, se distingue la fecha de descarga de la fecha de observación y los modelos se identifican como exploratorios. CAPM y FF5 usan retornos contemporáneos en el ajuste descriptivo, no como predictores conocidos al comienzo del mes. No se permite cálculo automático en un corte histórico.
+- **Primas**: el factor de IPC del APT es el cambio en la inflación mensual, no una sorpresa frente a expectativas. Sus primas anuales λ son manuales por escenario. Para CAPM, la ERP histórica usa la media aritmética anualizada de excesos de retorno del tramo disponible; sin datos se muestra N/D y se ofrece un control manual.
 - **Escalado en APT**: los regresores macroeconómicos se escalan por $\sigma_{\text{mkt}} / \sigma_k$ para expresar las betas en una escala comparable a la beta bursátil sin alterar $R^2$, $t$-stats ni $p$-values (se incluye también `Beta_Raw`).
-- **Tasa libre de riesgo**: se usa `GS10` de la Reserva Federal, consultada vía FRED para el descuento prospectivo y `RF` mensual de Fama-French para los excesos de retorno históricos.
+- **Tasa libre de riesgo**: se usa `GS10` de la Reserva Federal, consultada vía FRED para el descuento prospectivo y `RF` mensual realizado de Fama-French para los excesos históricos. Para CAPM/APT, si faltan demasiados meses en RF, se puede usar el proxy GS10 rezagado dos meses, convertido a mensual y sin relleno. No es el rendimiento de una letra a un mes.
 - **Cobertura SEC**: cuentas consolidadas US-GAAP compatibles en USD. Para un 20-F IFRS se muestra el periodo y las cifras de referencia si el mapeo los identifica; el DCF manual usa su moneda de publicación. No se presupone cobertura de bancos, de varias clases de acciones ni de líneas sin etiquetas.
 - **Manejo de errores**: si faltan datos, Gordon no cumple su dominio o el flujo terminal es negativo o cero, la interfaz muestra avisos claros y permite ajustar manualmente los parámetros desde la barra lateral.
 

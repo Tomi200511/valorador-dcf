@@ -68,25 +68,25 @@ st.set_page_config(
 
 APT_SCENARIOS: Dict[str, Dict[str, float]] = {
     "Base (Equilibrio)": {
-        "CPI_Surprise": -2.0,
+        "CPI_Inflation_Change": -2.0,
         "Term_Spread_Chg": 1.0,
         "INDPRO_Growth": 2.5,
         "Credit_Spread_Chg": -2.5,
     },
     "Expansión Económica": {
-        "CPI_Surprise": -1.0,
+        "CPI_Inflation_Change": -1.0,
         "Term_Spread_Chg": 1.5,
         "INDPRO_Growth": 4.0,
         "Credit_Spread_Chg": -1.5,
     },
     "Estanflación / Tensión": {
-        "CPI_Surprise": -4.0,
+        "CPI_Inflation_Change": -4.0,
         "Term_Spread_Chg": -1.0,
         "INDPRO_Growth": 1.0,
         "Credit_Spread_Chg": -4.5,
     },
     "Aterrizaje Suave": {
-        "CPI_Surprise": -1.5,
+        "CPI_Inflation_Change": -1.5,
         "Term_Spread_Chg": 0.5,
         "INDPRO_Growth": 2.0,
         "Credit_Spread_Chg": -2.0,
@@ -190,15 +190,18 @@ def _render_regression_detail(reg: RegressionSummary, rf_rate: float, ticker: st
 
     for w in reg.warnings:
         st.warning(w)
+    if reg.sample_period and reg.hac_lags is not None:
+        first,last = reg.sample_period
+        st.caption(f'Muestra mensual: {first} a {last}. Errores estándar HAC/Newey–West, {reg.hac_lags} rezagos; índice de condición {reg.condition_index:.1f}. Rf histórico: {reg.rf_basis}.')
 
     m1, m2, m3, m4, m5 = st.columns(5)
     m1.metric("Ke Anual", f"{reg.ke:.2%}")
     m2.metric("WACC", f"{reg.wacc:.2%}" if np.isfinite(reg.wacc) else "N/D")
-    m3.metric("R² / R² Ajust.", f"{reg.r_squared:.3f} / {reg.adj_r_squared:.3f}")
-    m4.metric("Alpha Anualizada", f"{reg.alpha_annual:+.2%}", f"p={reg.alpha_pvalue:.3f}")
-    m5.metric("Observaciones (F)", f"{reg.n_obs} m", f"F={reg.f_stat:.2f} (p={reg.f_pvalue:.3f})")
+    m3.metric("R²", f"{reg.r_squared:.3f}", f"R² ajustado: {reg.adj_r_squared:.3f}", delta_color="off", delta_arrow="off")
+    m4.metric("Alpha Anualizada", f"{reg.alpha_annual:+.2%}", f"p={reg.alpha_pvalue:.3f}" if np.isfinite(reg.alpha_pvalue) else "p: N/D", delta_color="off", delta_arrow="off")
+    m5.metric("Observaciones (F robusto)", f"{reg.n_obs} m", f"F={reg.f_stat:.2f} (p={reg.f_pvalue:.3f})" if np.isfinite(reg.f_stat) and np.isfinite(reg.f_pvalue) else "F: N/D", delta_color="off", delta_arrow="off")
 
-    st.markdown("#### Exposición a Factores (OLS) y Contribución a Ke")
+    st.markdown("#### Exposición a factores (OLS, inferencia HAC) y contribución a Ke")
     display_df = reg.coeffs_table.copy()
     is_apt = reg.model_name == "APT (Macro)"
     cols_to_show = ["Factor", "Beta"] + (["Beta_Raw"] if is_apt else []) + [
@@ -565,24 +568,29 @@ with dcf_page:
         st.header("4. Modelos de Tasa de Descuento")
 
         with st.expander("CAPM (Prima de Mercado)", expanded=False):
-            erp_hist = estimate_historical_erp(bundle, rf_used)
+            erp_hist = estimate_historical_erp(bundle)
             erp_mode = st.radio("Origen de ERP", ["Manual (recomendado)", "Histórica (ventana 5 años)"], index=0)
             if erp_mode == "Manual (recomendado)":
                 erp_pct = st.slider("Prima de Riesgo de Mercado ERP (%)", 2.0, 10.0, 5.0, 0.1)
             else:
-                erp_pct = round(_clamp(erp_hist * 100.0, -5.0, 20.0), 2)
-                st.caption(f"ERP anualizada histórica (5a): **{erp_hist:.2%}**")
+                if erp_hist is None:
+                    st.caption('ERP histórica N/D: faltan retornos consecutivos con Rf. El control siguiente es un supuesto manual.')
+                    erp_pct = st.slider('ERP manual de respaldo (%)', 2.0, 10.0, 5.0, .1)
+                else:
+                    erp_pct = erp_hist * 100.0
+                    st.caption(f'ERP histórica: {erp_hist:.2%} anualizada, calculada con el tramo mensual disponible. No es una previsión.')
             erp_used = erp_pct / 100.0
 
         with st.expander("APT (Primas Macroeconómicas λ)", expanded=False):
+            st.caption('Las primas λ son supuestos manuales anuales. Cambiar el escenario solo cambia el punto de partida de esos supuestos.')
             apt_scen = st.selectbox("Escenario macroeconómico", list(APT_SCENARIOS.keys()), index=0)
             sc_vals = APT_SCENARIOS[apt_scen]
             apt_include_mkt = st.checkbox("Incluir factor Mkt-RF junto a macro", value=False)
             lam_cpi = st.slider(
-                "λ Inflación (Δ CPI) [% anual]",
+                "λ Cambio de la inflación mensual [% anual]",
                 -8.0,
                 8.0,
-                float(sc_vals["CPI_Surprise"]),
+                float(sc_vals["CPI_Inflation_Change"]),
                 0.25,
                 key=f"apt_{apt_scen}_cpi",
             )
@@ -611,7 +619,7 @@ with dcf_page:
                 key=f"apt_{apt_scen}_cred",
             )
             apt_premia = {
-                "CPI_Surprise": lam_cpi / 100.0,
+                "CPI_Inflation_Change": lam_cpi / 100.0,
                 "Term_Spread_Chg": lam_term / 100.0,
                 "INDPRO_Growth": lam_ip / 100.0,
                 "Credit_Spread_Chg": lam_cred / 100.0,
@@ -630,6 +638,7 @@ with dcf_page:
             else:
                 ff_defaults = estimate_ff5_historical_premia(bundle.ff5_factors, window_years=None)
 
+            st.caption('Primas editables: las cifras iniciales son medias históricas anualizadas si hay datos, o referencias didácticas sin datos. Al cambiarlas, son supuestos manuales.')
             ff_premia: Dict[str, float] = {}
             for col in FF5_COLS:
                 def_pct = round(_clamp(ff_defaults[col] * 100.0, -10.0, 15.0), 2)
@@ -939,6 +948,9 @@ with dcf_page:
     # ---------------------------------------------------------------------------
     with tab_models:
         render_finance_help('models','dcf_models')
+        st.info('Modelos exploratorios: se usan las series descargadas, no las versiones disponibles históricamente en cada fecha. No son predicciones ni una prueba retrospectiva de inversión.')
+        st.caption('APT usa meses de observación anteriores (CPI y producción: dos meses; curva y diferencial: uno), sin certificar la fecha exacta de publicación. CAPM y FF5 son ajustes contemporáneos de retornos históricos; no tratan el factor realizado como conocido de antemano.')
+        st.markdown('[Ediciones históricas macro (ALFRED)](https://alfred.stlouisfed.org/help) · [Revisiones de la biblioteca Kenneth French](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/Data_Library.html)')
         render_wacc_provenance(company, wacc_inputs, wacc_meta)
         avail_regs = [r for r in (reg_capm, reg_apt, reg_ff5) if r.available]
         if avail_regs:
@@ -981,8 +993,8 @@ with dcf_page:
                     title="Comparativa de Tasas: Ke, WACC y Kd(1-T)",
                     yaxis_title="Tasa anual (%)",
                     height=340,
-                    margin=dict(t=45, b=30, l=40, r=20),
-                    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+                    margin=dict(t=78, b=30, l=40, r=20),
+                    legend=dict(orientation="h", yanchor="top", y=1.13, xanchor="right", x=1),
                 )
                 st.plotly_chart(fig_wacc, width="stretch")
 
