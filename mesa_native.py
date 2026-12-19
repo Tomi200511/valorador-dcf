@@ -12,6 +12,7 @@ from market_quotes import _isolated, _widget
 from mesa_comparables import render_comparables
 from mesa_ai_evidence import PANEL_MODES
 from mesa_ai_view import render_desk_ai, render_external_context, render_prepared_report
+from mesa_basic_ratios_view import render_basic_ratios
 from mesa_dossier import DOSSIER
 from mesa_dossier_view import current_cutoff, render_overview
 from finance_ai_help import render_finance_help
@@ -93,6 +94,7 @@ def _states(profile):
     st.caption('Las tablas reproducen rótulos, importes, signos, unidades y columnas del informe de EDGAR. Los informes y sus encabezados pueden estar en inglés.')
     annual = profile['annual'][:10]
     if not annual:
+        render_basic_ratios(profile, [], 'statements')
         st.info('La SEC no devolvió un informe anual 10-K, 20-F o 40-F para este emisor. Consulta el expediente oficial.')
         st.link_button('Abrir expediente SEC',f'{SEC}/edgar/browse/?CIK={int(profile["cik"])}');return
     amended = {x['end']:x for x in profile['documents'] if x['form'].endswith('/A') and x['form'] in ANNUAL_DOCS}
@@ -103,6 +105,7 @@ def _states(profile):
     with c2:
         kind=st.radio('Estado financiero',('Resultados','Balance','Flujos de caja'),horizontal=True,key='mn_statement')
     f=by_date[end]
+    render_basic_ratios(profile, _series(profile), 'statements', filing=f)
     source_a,source_b=st.columns([1,1])
     with source_a:
         _filing_link('Informe anual completo · '+f['form'],f)
@@ -239,6 +242,7 @@ def _financial(profile):
     st.subheader('Evolución financiera')
     st.caption('Ejercicios cerrados · hasta 10 observaciones · en moneda de la publicación, sin conversión')
     series=_series(profile)
+    render_basic_ratios(profile, series, 'financial')
     if not series or not any(r.get('basis') for r in series):
         st.info('No hay una serie comparable de Company Facts para este emisor. Consulta el estado literal en «Estados SEC».');return
     _cards(series,(('revenue','Ingresos'),('ebitda','EBITDA calculado'),('net','Beneficio neto'),('fcf','Flujo de caja libre')),cagr=True)
@@ -264,6 +268,7 @@ def _financial(profile):
 
 def _summary(issuer,profile):
     series=_series(profile)
+    render_basic_ratios(profile, series, 'summary')
     if series and any(r.get('basis') for r in series):
         st.caption('Métricas del último ejercicio publicado en EDGAR, no LTM ni estimaciones.')
         _cards(series,(('revenue','Ingresos'),('operating','Resultado operativo'),('net','Beneficio neto'),('fcf','Flujo libre')))
@@ -290,6 +295,7 @@ def _linked_sections(section,profile):
     elif section=='Calidad del negocio':
         st.write('Observa rentabilidad y conversión de caja por ejercicio. No se asigna una puntuación automática en esta vista.')
         series=_series(profile)
+        render_basic_ratios(profile, series, 'quality')
         if series:
             fig=_figure(series[:10],[('gross_margin','Bruto',_GREEN),('operating_margin','Operativo',_BLUE),('fcf_margin','Flujo libre',_PURPLE)],margin=True)
             if fig: st.plotly_chart(fig,config={'displayModeBar':False},key='mn_quality')
