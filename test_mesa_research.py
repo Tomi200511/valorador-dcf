@@ -40,13 +40,13 @@ def test_render_overview_uses_reviewed_package_and_preserves_generic_fallback():
 
 
 def test_each_native_section_is_extended_and_report_retains_21_blocks():
-    from mesa_native import _SECTIONS
+    from mesa_native import BUSINESS_LINES, _SECTIONS
     from mesa_ai_evidence import build_packet
     from mesa_ai_view import _prepared_markup
     from mesa_dossier_view import REPORT_CARDS, report_with_review
-    assert set(REPORT_CARDS.values()) == set(_SECTIONS)
+    assert set(REPORT_CARDS.values()) == set(_SECTIONS) - {BUSINESS_LINES}
     for cik, sections in CONTENT.items():
-        assert set(sections) == set(_SECTIONS)
+        assert set(sections) == set(_SECTIONS) - {BUSINESS_LINES}
         p = report_with_review(build_packet({'cik':cik},cutoff=CUT,mode='report'),cik,CUT)
         assert len(p['modes']['report'])==21
         for k,section in REPORT_CARDS.items():

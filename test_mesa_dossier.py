@@ -5,12 +5,12 @@ from mesa_dossier import DOSSIER, MIX, SOURCES, card, mix
 from mesa_dossier_view import report_with_review
 from mesa_ai_view import _prepared_markup
 from mesa_ai_evidence import build_packet
-from mesa_native import _SECTIONS
+from mesa_native import BUSINESS_LINES, _SECTIONS
 
 
 def test_all_pilot_sections_cited_and_not_before_publication():
     for cik, sections in DOSSIER.items():
-        assert tuple(sections) == _SECTIONS
+        assert tuple(sections) == tuple(s for s in _SECTIONS if s != BUSINESS_LINES)
         for section in sections:
             found = card(cik, section, date(2026, 12, 18))
             assert all(found)

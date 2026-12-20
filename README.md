@@ -111,6 +111,8 @@ La Mesa abre con un buscador por nombre o ticker. Elige una empresa para ver su 
 
 **Herramientas de análisis** conserva la versión anterior durante la transición, incluidos el informe profundo, lectura de pérdidas, importación europea y demás módulos especializados. Los gráficos, macro y consulta con clave propia siguen en **Mercados**.
 
+**Líneas de negocio.** La ficha incluye datos revisados de Virco, Apple, Microsoft y Ferrari: ventas por línea o segmento cuando se publican, concentración de clientes y acuerdos con sus fuentes. Los periodos pueden diferir y se indican junto a cada dato. Para otros emisores aparece un aviso de falta de datos verificados. No usa IA ni alimenta el DCF.
+
 **Estados contables** abre primero la tabla literal de resultados, balance o flujos de caja de cada uno de hasta diez cierres anuales. Mantiene los rótulos, fechas, signos, unidades y partidas de la publicación, sin reconstruir el balance desde etiquetas estándar. Enlaza al informe completo y, cuando se identifica, a su enmienda. Si EDGAR no facilita la tabla compatible en su índice, sigue disponible el informe original. La vista usa `SEC_CONTACT_EMAIL` en el servidor para consultar EDGAR directamente; si no está disponible, puede usar los relés públicos ya presentes en la Mesa. Las consultas están acotadas y solo se cachean datos públicos de la SEC.
 
 #### Vista histórica en las herramientas originales

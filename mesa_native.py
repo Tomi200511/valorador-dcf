@@ -10,6 +10,7 @@ import streamlit as st
 
 from market_quotes import _isolated, _widget
 from mercado_inicio import render_market_home
+from mesa_business_lines import BUSINESS_LINES, render_business_lines
 from mesa_comparables import render_comparables
 from mesa_ai_evidence import PANEL_MODES
 from mesa_ai_view import render_desk_ai, render_external_context, render_prepared_report
@@ -23,7 +24,7 @@ from mesa_watchlist import render_watchlist, watch_button
 from mesa_sec_native import ANNUAL_DOCS, SEC, annual_series, company, finite, issuer_directory, rate, statement_index, statement_table
 
 _ROUTES = ('Portada','Empresa','Mercados','Seguimiento','Herramientas de análisis')
-_SECTIONS = ('Resumen','Modelo de negocio','Evolución financiera','Estados contables','Calidad del negocio','Comparables','Riesgos','Contexto reciente','Documentos','Escenarios e informe')
+_SECTIONS = ('Resumen','Modelo de negocio',BUSINESS_LINES,'Evolución financiera','Estados contables','Calidad del negocio','Comparables','Riesgos','Contexto reciente','Documentos','Escenarios e informe')
 _QUICK = ('RACE','AAPL','MSFT','NVDA','GOOGL','AMZN')
 _MKT = {'Nasdaq':'NASDAQ','NYSE':'NYSE','NYSE American':'AMEX'}
 _BLUE = '#2955a1'
@@ -384,11 +385,12 @@ def render_native_mesa(legacy, market_tools, report_tools):
         _rail(route,issuer,section)
         prepared = int(profile['cik']) in DOSSIER
         cut = current_cutoff()
-        if prepared:
+        if prepared and section != BUSINESS_LINES:
             render_overview(profile,section,cut)
         if section=='Resumen':
             watch_button(issuer)
             _summary(issuer,profile)
+        elif section==BUSINESS_LINES:render_business_lines(profile['cik'])
         elif section=='Estados contables':_states(profile)
         elif section=='Evolución financiera':_financial(profile)
         elif section=='Escenarios e informe':
