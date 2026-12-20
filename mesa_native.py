@@ -23,7 +23,7 @@ from mesa_watchlist import render_watchlist, watch_button
 from mesa_sec_native import ANNUAL_DOCS, SEC, annual_series, company, finite, issuer_directory, rate, statement_index, statement_table
 
 _ROUTES = ('Portada','Empresa','Mercados','Seguimiento','Herramientas de análisis')
-_SECTIONS = ('Resumen','Modelo de negocio','Evolución financiera','Estados SEC','Calidad del negocio','Comparables','Riesgos','Contexto reciente','Documentos','Escenarios e informe')
+_SECTIONS = ('Resumen','Modelo de negocio','Evolución financiera','Estados contables','Calidad del negocio','Comparables','Riesgos','Contexto reciente','Documentos','Escenarios e informe')
 _QUICK = ('RACE','AAPL','MSFT','NVDA','GOOGL','AMZN')
 _MKT = {'Nasdaq':'NASDAQ','NYSE':'NYSE','NYSE American':'AMEX'}
 _BLUE = '#2955a1'
@@ -246,7 +246,7 @@ def _financial(profile):
     series=_series(profile)
     render_basic_ratios(profile, series, 'financial')
     if not series or not any(r.get('basis') for r in series):
-        st.info('No hay una serie comparable de Company Facts para este emisor. Consulta el estado literal en «Estados SEC».');return
+        st.info('No hay una serie comparable de Company Facts para este emisor. Consulta el estado literal en «Estados contables».');return
     _cards(series,(('revenue','Ingresos'),('ebitda','EBITDA calculado'),('net','Beneficio neto'),('fcf','Flujo de caja libre')),cagr=True)
     specs=[('Ingresos',[('revenue','Ingresos',_BLUE)],False,True),
            ('EBITDA y beneficio',[('ebitda','EBITDA calculado',_BLUE),('net','Beneficio neto',_GREEN)],False,True),
@@ -313,7 +313,7 @@ def _rail(route, issuer=None, section=None):
         st.html('<div class="mn-rail-title"><small>INVESTMENT COPILOT</small><strong>Mesa de análisis</strong></div>')
         if issuer:
             st.caption(str(issuer['ticker'])+' · Ficha de empresa')
-            quick=(('Resumen','dashboard'),('Evolución financiera','show_chart'),('Estados SEC','table_chart'),('Documentos','description'),('Escenarios e informe','functions'))
+            quick=(('Resumen','dashboard'),('Evolución financiera','show_chart'),('Estados contables','table_chart'),('Documentos','description'),('Escenarios e informe','functions'))
             for page,icon in quick:
                 st.button(page,key='mn_rail_'+icon,icon=f':material/{icon}:',width='stretch',type='primary' if section==page else 'tertiary',on_click=move,args=('Empresa',page))
         else:
@@ -389,7 +389,7 @@ def render_native_mesa(legacy, market_tools, report_tools):
         if section=='Resumen':
             watch_button(issuer)
             _summary(issuer,profile)
-        elif section=='Estados SEC':_states(profile)
+        elif section=='Estados contables':_states(profile)
         elif section=='Evolución financiera':_financial(profile)
         elif section=='Escenarios e informe':
             if prepared:
@@ -399,7 +399,7 @@ def render_native_mesa(legacy, market_tools, report_tools):
         elif section in ('Contexto reciente','Documentos'):
             st.subheader('Publicaciones recientes de la SEC' if section=='Contexto reciente' else 'Documentos y estados originales')
             if section=='Documentos':
-                st.write('Todos los enlaces abren la publicación original. Para leer las tablas dentro de la ficha, abre «Estados SEC».')
+                st.write('Todos los enlaces abren la publicación original. Para leer las tablas dentro de la ficha, abre «Estados contables».')
                 st.link_button('Abrir expediente completo en la SEC',f'{SEC}/edgar/browse/?CIK={int(profile["cik"])}')
             _doc_list(profile,5 if section=='Contexto reciente' else 20)
             if section=='Contexto reciente':

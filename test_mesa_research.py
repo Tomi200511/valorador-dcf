@@ -56,4 +56,4 @@ def test_each_native_section_is_extended_and_report_retains_21_blocks():
                 assert set(p['claims'][cid]['source']) <= set(p['sources'])
         assert any(x in _prepared_markup(p) for x in ('connect-src &#x27;none&#x27;', 'connect-src &amp;#x27;none&amp;#x27;'))
         assert reading(cik,'Contexto reciente',date(2027,4,1)) is None
-        assert reading(cik,'Estados SEC',date(2027,4,1)) is not None
+        assert reading(cik,'Estados contables',date(2027,4,1)) is not None

@@ -111,11 +111,11 @@ for _issuer, _views in {
             c('reported','Ingresos, resultado operativo y contribución de iPhone','FY2025 → FY2026 completos · USD','Las ventas pasaron de 416.161 a 478.834 M USD y el resultado operativo de 133.050 a 158.063 M USD. El incremento de iPhone fue de 44.512 M USD, el mayor entre las categorías y aproximadamente el 71% del aumento de ventas del grupo.','apple_fy','apple_tables'),
             c('analyst','Separar el trimestre del año','Q4 FY2026 · nota del 12/11/2026','Morningstar advierte que memoria y suministro complican la lectura de los márgenes futuros. El margen bruto trimestral publicado del 47,9% incluyó cerca de un punto de devolución arancelaria; no se replica en los ejercicios siguientes por defecto.','apple_q4','apple_ms')),
             'Contrasta ventas, margen operativo y caja del mismo ejercicio; vigila si siguen creciendo juntos sin ayudas puntuales.'),
-        'Estados SEC':Reading('Del resultado al efectivo, sin confundir saldos con flujos',
+        'Estados contables':Reading('Del resultado al efectivo, sin confundir saldos con flujos',
             'Usa Resultados y Flujos para el periodo, y Balance para el cierre. Las tablas literales de la SEC permanecen disponibles más abajo.',(
             c('reported','Rastrear tres partidas en el mismo ejercicio','10-K FY2026 · cierre 26/09/2026','Apple publicó beneficio neto de 132.175 M USD, flujo de explotación de 145.097 M USD y compras de inmovilizado material de 9.041 M USD. La diferencia de flujo y compras, 136.056 M USD, es descriptiva; no es FCFF ni FCFE de forma automática.','apple_fy','apple_cf'),
             c('method','Balance: liquidez no significa caja excedentaria','Cierre 26/09/2026','Separa efectivo, valores negociables corrientes y no corrientes. No sumes la misma inversión dos veces al comparar liquidez con deuda. Para interpretar las cifras, usa este 10-K, no el comunicado trimestral ni una noticia.','apple_fy')),
-            'En Estados SEC selecciona el mismo ejercicio, y abre la nota original si una partida no coincide o faltan datos.'),
+            'En Estados contables selecciona el mismo ejercicio, y abre la nota original si una partida no coincide o faltan datos.'),
         'Calidad del negocio':Reading('El margen de Servicios no es caja libre',
             'Para juzgar la calidad, interesa qué convierte margen en caja, cuánto capital exige y si la mejora se repite.',(
             c('reported','Dos márgenes y una reconciliación','FY2026 completo · USD','Margen bruto calculado: 76,2% en Servicios y 39,3% en Productos. El flujo de explotación, 145.097 M USD, supera al beneficio neto de 132.175 M USD; la conciliación incluye partidas no monetarias y cambios de circulante. No es flujo libre después de toda inversión.','apple_fy','apple_cf','apple_tables'),
@@ -156,7 +156,7 @@ for _issuer, _views in {
             c('reported','Cierres y comparaciones válidas','FY2025 y Q3 2026 · EUR','Ventas anuales FY2025 de 7.146 M EUR. En Q3 2026 fueron 1.896 M EUR frente a 1.766 M EUR, y el margen EBIT subió de 28,4% a 29,7%. No anualices el trimestre ni lo compares directamente con FY2025.','race_fy','race_interim','race_q3'),
             c('analyst','La mezcla no es una tendencia garantizada','Nota del 03/11/2026','Morningstar distingue el aporte de personalizaciones y series especiales de lo que puede sostener la gama habitual. Es una interpretación de Rella Suskin.','race_ms')),
             'Vigila si las mejoras de ingresos y margen persisten tras el cambio de modelos y separa moneda declarada de crecimiento a tipo constante.'),
-        'Estados SEC':Reading('La caja industrial no es la caja de todo Ferrari',
+        'Estados contables':Reading('La caja industrial no es la caja de todo Ferrari',
             'Para conciliar un importe, usa la línea original, la misma unidad y el mismo perímetro.',(
             c('reported','Cuentas IFRS y nota de deuda','20-F FY2025 · cierre 31/12/2025','El estado anual distingue compras de inmovilizado material e inversión en intangibles. La nota de deuda incluye arrendamientos dentro del total; no añadas ese pasivo otra vez.','race_fy','race_cf','race_debt'),
             c('method','Dos flujos libres para dos perímetros','Q3 2026 no auditado · EUR','Ferrari publicó 511 M EUR de flujo libre consolidado y 567 M EUR industrial, conciliados en su comunicado. Para auditar las cuentas, abre los estados intermedios; no compares deuda consolidada con caja industrial como si fueran el mismo perímetro.','race_q3','race_interim')),

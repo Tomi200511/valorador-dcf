@@ -15,7 +15,7 @@ REPORT_CARDS = {
     'resumen': 'Resumen', 'negocio': 'Modelo de negocio', 'industria': 'Comparables',
     'riesgos': 'Riesgos', 'contexto': 'Contexto reciente', 'beneficios': 'Calidad del negocio',
     'crecimiento': 'Evolución financiera', 'escenarios': 'Escenarios e informe', 'conclusion': 'Documentos',
-    'caja': 'Estados SEC',
+    'caja': 'Estados contables',
 }
 
 
