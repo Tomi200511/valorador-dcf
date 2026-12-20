@@ -16,6 +16,7 @@ from mesa_ai_evidence import PANEL_MODES
 from mesa_ai_view import render_desk_ai, render_external_context, render_prepared_report
 from mesa_basic_ratios_view import render_basic_ratios
 from mesa_dossier import DOSSIER
+from mesa_market_stats_view import render_key_statistics
 from mesa_research import reading as reviewed_reading
 from mesa_dossier_view import current_cutoff, render_overview
 from finance_ai_help import render_finance_help
@@ -321,6 +322,7 @@ def _summary(issuer,profile):
         if profile['annual']:
             st.caption('Última cuenta anual seleccionable')
             _filing_link(profile['annual'][0]['form']+' · '+profile['annual'][0]['end'],profile['annual'][0])
+    render_key_statistics(issuer, profile, series)
     st.subheader('Publicaciones SEC recientes')
     _doc_list(profile,4)
 

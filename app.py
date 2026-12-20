@@ -888,6 +888,13 @@ with dcf_page:
                 index=0,
             )
             sel_dcf = next(r for r in valid_dcfs if r.model_name == sel_name)
+            if (sel_dcf.valid and company.reporting_currency and sel_dcf.intrinsic_value is not None
+                    and np.isfinite(sel_dcf.intrinsic_value) and sel_dcf.intrinsic_value > 0):
+                if st.button('Mostrar este escenario en el Resumen de la empresa', key='dcf_to_mesa'):
+                    snapshot = dict(value=float(sel_dcf.intrinsic_value), currency=company.reporting_currency,
+                                    date=as_of, method=f'{flow_type.value} · {sel_dcf.model_name}', source=company.sec_source)
+                    st.session_state.setdefault('mn_fair_values', {})[ticker_input] = snapshot
+                    st.success(f'Escenario fijado para {ticker_input} en esta sesión. Ábrelo en Mesa de análisis → Empresa → Resumen.')
             proj = sel_dcf.projections.copy()
             use_billions = abs(proj["FCF_Proyectado"]).max() >= 1e9
             divisor = 1e9 if use_billions else 1e6
