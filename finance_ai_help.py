@@ -64,5 +64,4 @@ def render_finance_help(group, slot):
                 st.write(DEFINITIONS[group][term])
             return
         term=st.selectbox('Variable o ratio',tuple(DEFINITIONS[group]),key='groq_term_'+slot)
-        st.caption('Se envía la definición de la variable elegida. No se envían tu ticker, precio, CSV, hipótesis ni resultados.')
         st.iframe(markup(packet(group,term),'definitions','Explicar una variable o ratio'),height=500,alt='Explicación financiera aislada')

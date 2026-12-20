@@ -7,7 +7,9 @@ from secrets import token_hex
 
 import streamlit as st
 
-from groq_byok_view import enabled, markup
+from groq_byok_view import (
+    GROQ_BETA_QUOTA_NOTICE, GROQ_DATA_POLICY, GROQ_PUBLIC_EVIDENCE_NOTICE, enabled, markup,
+)
 
 from mesa_ai_evidence import build_packet
 from mesa_ai_external import MISSING, PILOT, pilot_records
@@ -57,11 +59,14 @@ def render_desk_ai(profile, mode, *, series=None, cutoff:date|None=None, own_onl
         elif settings is None:
             st.caption('La ficha, los datos publicados y el informe manual se mantienen. Sin clave no se llama a la IA.')
         else:
-            st.caption('Beta pública gratuita. Al generar confirmas que tienes al menos 18 años. Solo se envían referencias públicas a Groq. No se envían datos de tu valoración. Límite compartido: 30 consultas al día (UTC), hasta 3 por sesión. Uso informativo, no asesoramiento de inversión.')
+            st.caption('Beta pública gratuita. Al generar confirmas que tienes al menos 18 años. Límite compartido: 30 consultas al día (UTC), hasta 3 por sesión. Uso informativo, no asesoramiento de inversión.')
         own = byok and st.checkbox('Usar IA con mi clave Groq',key=slot)
         submit = False
         state_key = slot+'_public_result'
         if not own and settings is not None:
+            st.caption(GROQ_PUBLIC_EVIDENCE_NOTICE)
+            st.caption(GROQ_BETA_QUOTA_NOTICE)
+            st.caption(f'[Política de datos de Groq]({GROQ_DATA_POLICY})')
             action='Generar informe sin clave' if mode=='report' else 'Completar esta sección sin clave'
             submit=st.button(action,key=slot+'_submit')
         existing=st.session_state.get(state_key)

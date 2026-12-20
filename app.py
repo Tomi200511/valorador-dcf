@@ -34,6 +34,7 @@ from mercado_inicio import render_market_home
 from mesa_view import render_mesa
 from visitor_prices import CSV_HEADER, attach_visitor_prices
 from finance_ai_help import render_finance_help
+from groq_byok_view import ESTIMATION_NOTICE
 
 from dcf_wacc_ui import render_wacc_inputs, render_wacc_provenance
 from dcf_equity_ui import CLAIM_LABELS, render_dcf_equity_controls
@@ -351,15 +352,9 @@ def _render_tool_title() -> None:
 def _render_legal() -> None:
     st.divider()
     st.markdown("**Aviso legal**")
-    st.caption(
-        "Esta herramienta tiene fines exclusivamente educativos e informativos. "
-        "No constituye asesoramiento financiero ni una recomendación de compra o venta."
-    )
-    st.caption(
-        "Para las cuentas usamos SEC EDGAR; para los modelos, series macro de FRED y estadísticas derivadas de la biblioteca de Kenneth French. "
-        "No se redistribuye el histórico original de factores ni se ofrece un feed de cotizaciones. "
-        "Si alguna fuente tarda o limita la consulta, reintenta o pulsa «Actualizar datos de las fuentes»."
-    )
+    st.caption('Herramienta educativa e informativa. La app no evalúa tu situación financiera, tus objetivos ni tu tolerancia al riesgo. El valor por acción, la diferencia frente al precio de referencia y los escenarios son estimaciones ilustrativas que dependen de la fecha de corte, los datos y los supuestos indicados. No se presentan como precios objetivo, instrucciones de compra o venta ni garantías de rentabilidad. Invertir implica riesgo, incluida la pérdida total del capital invertido. Comprueba las fuentes y no uses la herramienta como única base de una decisión de inversión.')
+    st.caption('El Valorador usa cuentas de SEC EDGAR, series macroeconómicas de FRED y estadísticas derivadas de los factores de Kenneth French. La Mesa identifica sus fuentes externas y separa cifras publicadas, guía de la dirección, prensa, opiniones y estudios. Las cotizaciones y noticias de los widgets de TradingView pueden llevar retraso y no alimentan el cálculo del DCF. N/D significa que falta un dato verificable o comparable, no cero.')
+
 
 if home_page.open:
     with home_page:
@@ -827,6 +822,8 @@ with dcf_page:
                 col_kpi.metric(f"VI · {res.model_name}", f"{sym}{res.intrinsic_value:,.2f}", delta=delta_txt)
             else:
                 col_kpi.metric(f"VI · {res.model_name}", "N/D")
+        if shown:
+            st.caption(ESTIMATION_NOTICE)
         for res in shown:
             if not res.valid and res.error_message:
                 st.warning(f"**{res.model_name}:** {res.error_message}")
@@ -877,6 +874,7 @@ with dcf_page:
             st.dataframe(comp_df, width="stretch", hide_index=True)
         st.caption(
             "Nota: **Margen de Seguridad** = $(VI - P) / VI$. **Upside** = $(VI - P) / P$. "
+            'Es una diferencia calculada frente al precio de referencia, no una medida de protección frente a pérdidas. '
             f"Magnitudes monetarias en {company.currency}, en miles de millones (B) o millones (M)."
         )
 
