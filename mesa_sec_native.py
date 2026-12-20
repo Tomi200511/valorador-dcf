@@ -144,6 +144,25 @@ def _annual(rows):
     return sorted(result.values(), key=lambda f: f['end'], reverse=True)
 
 
+MAX_QUARTERS = 8
+
+
+def quarterly_filings(rows):
+    """Canonical original 10-Q plus the latest amendment for that exact end date."""
+    originals = {}
+    amendments = {}
+    for f in sorted(rows, key=lambda r: (r['filed'], r['accession'])):
+        end, filed = sec_date(f['end']), sec_date(f['filed'])
+        if end is None or filed is None or end > filed:
+            continue
+        if f['form'] == '10-Q':
+            originals.setdefault(f['end'], f)
+        elif f['form'] == '10-Q/A':
+            amendments[f['end']] = f
+    return [dict(f, amendment=a if (a:=amendments.get(f['end'])) and a['filed'] >= f['filed'] else None)
+            for f in sorted(originals.values(), key=lambda r:r['end'], reverse=True)[:MAX_QUARTERS]]
+
+
 @st.cache_data(show_spinner=False, ttl=6*3600, max_entries=96)
 def company(ident):
     ident = cik(ident)
@@ -171,7 +190,7 @@ def company(ident):
                 location=', '.join(str(address.get(k)) for k in ('city','stateOrCountryDescription') if address.get(k)),
                 tickers=d.get('tickers',[]), exchanges=d.get('exchanges',[]),
                 recent=[f for f in recent if f['form'] in ANNUAL_DOCS or f['form'].startswith('10-Q') or f['form']=='8-K' and '2.02' in f['items'].replace(' ', '').split(',')][:22],
-                annual=annual[:11], documents=sorted(recent+old,key=lambda x:x['filed'],reverse=True)[:24])
+                annual=annual[:11], quarterly=quarterly_filings(recent), documents=sorted(recent+old,key=lambda x:x['filed'],reverse=True)[:24])
 
 
 _MATCH = {

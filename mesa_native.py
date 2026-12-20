@@ -19,6 +19,7 @@ from mesa_dossier import DOSSIER
 from mesa_research import reading as reviewed_reading
 from mesa_dossier_view import current_cutoff, render_overview
 from finance_ai_help import render_finance_help
+from mesa_quarterly import KINDS as STATEMENT_KINDS, duration_caption, quarter_choices
 from mesa_scenario import render_scenario
 from mesa_watchlist import render_watchlist, watch_button
 from mesa_sec_native import ANNUAL_DOCS, SEC, annual_series, company, finite, issuer_directory, rate, statement_index, statement_table
@@ -95,6 +96,11 @@ def _literal_html(title, rows):
 def _states(profile):
     st.subheader('Estados financieros publicados')
     st.caption('Las tablas reproducen rótulos, importes, signos, unidades y columnas del informe de EDGAR. Los informes y sus encabezados pueden estar en inglés.')
+    mode = st.segmented_control('Periodicidad de los estados contables', ('Anual','Trimestral'),
+                                default='Anual', required=True, key='mn_statement_mode')
+    if mode == 'Trimestral':
+        _quarterly_states(profile)
+        return
     annual = profile['annual'][:10]
     if not annual:
         render_basic_ratios(profile, [], 'statements')
@@ -115,23 +121,55 @@ def _states(profile):
     with source_b:
         if end in amended:
             _filing_link('Enmienda publicada · '+amended[end]['form'],amended[end])
+    _published_table(f, kind, profile['cik'])
+
+
+def _quarterly_states(profile):
+    st.caption('Resultados del trimestre si están publicados; balance al cierre; flujos por el periodo que indica la fuente, a menudo acumulados desde el inicio del ejercicio.')
+    by_date = quarter_choices(profile['cik'], profile.get('quarterly', ()))
+    if not by_date:
+        st.info('No hay estados intermedios compatibles verificados para esta empresa. Consulta las publicaciones del emisor en EDGAR.')
+        st.link_button('Abrir expediente SEC',f'{SEC}/edgar/browse/?CIK={int(profile["cik"])}')
+        return
+    c1,c2 = st.columns([1,2])
+    with c1:
+        end = st.selectbox('Cierre trimestral o intermedio',list(by_date),format_func=lambda e:e+' · '+by_date[e]['form'],
+                           key='mn_quarter_'+profile['cik'])
+    with c2:
+        kind = st.radio('Estado financiero',STATEMENT_KINDS,horizontal=True,key='mn_statement_quarter')
+    f=by_date[end]
+    s1,s2=st.columns(2)
+    with s1:
+        _filing_link('Informe trimestral completo · '+f['form'],f)
+    with s2:
+        if f.get('amendment'):
+            _filing_link('Enmienda publicada · 10-Q/A',f['amendment'])
+    if 'periods' in f:
+        st.info(f'{kind}: {f["periods"][kind]}. Consulta la tabla original en el anexo enlazado. En esta ficha no se ha reproducido esa tabla.')
+        return
+    _published_table(f,kind,profile['cik'],quarterly=True)
+
+
+def _published_table(f, kind, cik, *, quarterly=False):
     try:
         with st.spinner('Abriendo el índice del informe SEC…'):
             reports=statement_index(f['root'])[kind]
         if not reports:
-            st.info('El visor no encontró esa tabla en el índice de EDGAR. El informe anual enlazado arriba contiene los estados publicados; no se ha sustituido ninguna cifra.'); return
+            st.info('El visor no encontró esa tabla en el índice de EDGAR. Consulta el informe trimestral enlazado; no se ha sustituido ninguna cifra.' if quarterly else 'El visor no encontró esa tabla en el índice de EDGAR. El informe anual enlazado arriba contiene los estados publicados; no se ha sustituido ninguna cifra.'); return
         if len(reports)>1:
             match={name:file for name,file in reports}
-            title=st.selectbox('Tabla publicada por la empresa',list(match),key='mn_filing_choice_'+profile['cik']+end+kind)
+            title=st.selectbox('Tabla publicada por la empresa',list(match),key='mn_filing_choice_'+cik+f['end']+kind+('quarter' if quarterly else ''))
             sheet=match[title]
         else:
             title,sheet=reports[0]
         with st.spinner('Leyendo la tabla original de la SEC…'):
             table=statement_table(f['root'],sheet)
+        if quarterly:
+            st.caption(duration_caption(kind, table))
         st.html(_literal_html(title,table))
         st.link_button('Abrir esta misma tabla en EDGAR',f['root']+sheet,icon=':material/open_in_new:')
     except ValueError:
-        st.warning('La tabla de EDGAR no respondió o no tiene un formato que pueda reproducir. Usa el informe anual completo enlazado arriba. Las cifras no se han reconstruido.')
+        st.warning(f'La tabla de EDGAR no respondió o no tiene un formato que pueda reproducir. Usa el informe {"trimestral" if quarterly else "anual"} completo enlazado arriba. Las cifras no se han reconstruido.')
 
 
 def _describe(profile):
