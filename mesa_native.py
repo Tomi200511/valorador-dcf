@@ -8,7 +8,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from market_quotes import _isolated, _widget
+from market_quotes import _TICKER, _embed, _isolated, _widget
 from mercado_inicio import render_market_home
 from mesa_business_lines import BUSINESS_LINES, render_business_lines
 from mesa_comparables import render_comparables
@@ -192,6 +192,56 @@ def _quote(issuer):
     st.caption('TradingView · Puede llevar retraso. El widget no alimenta el DCF ni las cuentas de la SEC.')
 
 
+def _tradingview_fundamentals(exchange, ticker, *, compact=False):
+    # Use only the listing identified by the SEC directory. Never guess the exchange.
+    if exchange not in _MKT.values() or not _TICKER.fullmatch(ticker):
+        raise ValueError('Mercado o ticker no compatible.')
+    target = f'https://www.tradingview.com/symbols/{exchange}-{ticker}/'
+    config = {'symbol': f'{exchange}:{ticker}', 'width': '100%', 'height': '100%',
+              'autosize': True, 'locale': 'es', 'colorTheme': 'light',
+              'isTransparent': False, 'displayMode': 'compact' if compact else 'regular', 'largeChartUrl': ''}
+    title = f'Fundamentales de TradingView · {ticker}'
+    return _isolated(_embed('financials', config, f'Fundamentales de {ticker}', target),
+                     title, allow_popups=True), target
+
+
+_STATS_LAYOUT = """<style>
+.st-key-mn_summary_stats [data-testid=stHorizontalBlock]:has(> [data-testid=stColumn] .st-key-mn_market_stats){container-type:inline-size}
+.st-key-mn_summary_stats .st-key-mn_market_stats{container-type:inline-size}
+.st-key-mn_summary_stats .st-key-mn_market_stats .mn-market-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+@container (max-width:570px){.st-key-mn_summary_stats .st-key-mn_market_stats .mn-market-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (max-width:385px){.st-key-mn_summary_stats .st-key-mn_market_stats .mn-market-grid{grid-template-columns:minmax(0,1fr)}}
+@container (max-width:900px){.st-key-mn_summary_stats [data-testid=stHorizontalBlock]:has(> [data-testid=stColumn] .st-key-mn_market_stats)>[data-testid=stColumn]{flex:1 1 100%;min-width:0}}
+</style>"""
+
+
+def _summary_statistics(issuer, profile, series):
+    exchange, ticker = _MKT.get(issuer['exchange']), issuer['ticker']
+    if not exchange or not _TICKER.fullmatch(ticker):
+        render_key_statistics(issuer, profile, series)
+        return
+    # This only picks the starting state. Both views keep the native toggle.
+    agent = st.context.headers.get('User-Agent', '').lower()
+    handheld = any(token in agent for token in ('iphone', 'ipod', 'android', 'mobile'))
+    with st.container(key='mn_summary_stats'):
+        st.html(_STATS_LAYOUT)
+        stats, vendor = st.columns([1, 1.1], gap='medium')
+        with stats:
+            render_key_statistics(issuer, profile, series)
+        with vendor:
+            panel = st.expander('Fundamentales de TradingView', expanded=not handheld,
+                                key='mn_tv_fundamentals', on_change='rerun')
+            with panel:
+                if panel.open:
+                    markup, link = _tradingview_fundamentals(exchange, ticker, compact=handheld)
+                    st.caption('Solo consulta. Los datos de TradingView no se importan ni se usan en los ratios del Valorador o en el DCF.')
+                    if handheld:
+                        st.caption('Desliza el panel hacia los lados para ver Valoración y las demás columnas.')
+                    st.iframe(markup, height=510 if handheld else 590, alt=f'Fundamentales de TradingView · {ticker}')
+                    st.caption('La cobertura depende del símbolo.')
+                    st.link_button('Abrir en TradingView', link, icon=':material/open_in_new:')
+
+
 def _doc_list(profile,limit=12):
     if not profile['documents']:
         st.info('No hay documentos recientes en este expediente SEC.');return
@@ -322,7 +372,7 @@ def _summary(issuer,profile):
         if profile['annual']:
             st.caption('Última cuenta anual seleccionable')
             _filing_link(profile['annual'][0]['form']+' · '+profile['annual'][0]['end'],profile['annual'][0])
-    render_key_statistics(issuer, profile, series)
+    _summary_statistics(issuer, profile, series)
     st.subheader('Publicaciones SEC recientes')
     _doc_list(profile,4)
 
